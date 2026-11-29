@@ -49,6 +49,11 @@ export function rankModels(models: ModelInfo[]): string[] {
 
 let cachedModels: { ids: string[]; at: number } | null = null
 
+/** For tests: forget the cached model list. */
+export function forgetModels() {
+  cachedModels = null
+}
+
 /** Asks Google which models this key can use (cached for 6 hours). */
 async function availableModels(key: string): Promise<string[]> {
   if (cachedModels && Date.now() - cachedModels.at < 6 * 3600_000) return cachedModels.ids
@@ -70,47 +75,62 @@ async function callGemini(system: string, contents: GeminiContent[]): Promise<st
   if (!key) throw new GeminiError('Falta configurar la IA: agregá GEMINI_API_KEY en las variables de entorno de Vercel y hacé Redeploy.', 503)
   const forced = process.env.GEMINI_MODEL?.trim()
 
-  const send = (m: string) =>
+  // Request shapes, fullest first: if a model rejects a field (400), the
+  // next one leaves it out. The JSON shape is in the prompt anyway.
+  const configs: (Record<string, unknown> | null)[] = [
+    { responseMimeType: 'application/json', maxOutputTokens: 32000 },
+    { responseMimeType: 'application/json' },
+    null,
+  ]
+  const send = (m: string, config: Record<string, unknown> | null) =>
     fetch(`${ENDPOINT}/${encodeURIComponent(m)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents,
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32000 },
+        ...(config ? { generationConfig: config } : {}),
       }),
+    }).catch((e) => {
+      console.error('[gemini] sin respuesta', e)
+      return new Response(JSON.stringify({ error: { message: 'sin conexión con Google' } }), { status: 599 })
     })
 
-  // GEMINI_MODEL first if set, then the automatic list. Move on when a model
-  // doesn't exist (404) or isn't in the free plan (quota "limit: 0").
+  // GEMINI_MODEL first if set, then the automatic list. Move on to the next
+  // model when one doesn't exist (404), isn't in the free plan (quota
+  // "limit: 0"), rejects the request (400) or is overloaded (5xx).
   const candidates = [...new Set([...(forced ? [forced] : []), ...(await availableModels(key))])].slice(0, 4)
   let model = candidates[0]
   let res!: Response
-  for (const m of candidates) {
+  let detail = ''
+  models: for (const m of candidates) {
     model = m
-    res = await send(m)
-    if (res.status === 404) {
-      console.warn(`[gemini] el modelo "${m}" no existe`)
-      continue
+    for (const config of configs) {
+      res = await send(m, config)
+      if (res.ok) break models
+      detail = await res.text().catch(() => '')
+      console.error(`[gemini] ${m}`, res.status, detail.slice(0, 2000))
+      if (res.status === 400 && !/API key/i.test(detail)) continue
+      break
     }
-    if (res.status === 429) {
-      const detail = await res.clone().text().catch(() => '')
-      if (/limit:\s*0\b/.test(detail)) {
-        console.warn(`[gemini] el modelo "${m}" no está en el plan gratis`)
-        continue
-      }
-    }
-    break
+    const keyProblem = res.status === 401 || res.status === 403 || /API key/i.test(detail)
+    const quota = res.status === 429 && !/limit:\s*0\b/.test(detail)
+    if (keyProblem || quota) break
   }
 
   if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    console.error('[gemini]', res.status, detail.slice(0, 2000))
     if (res.status === 429) throw new GeminiError('Se llegó al límite gratis de Gemini por ahora. Probá de nuevo en un rato.', 429)
-    if (res.status === 400 && /API key/i.test(detail)) throw new GeminiError('La clave de Gemini (GEMINI_API_KEY) no es válida.', 503)
-    if (res.status === 401 || res.status === 403) throw new GeminiError('La clave de Gemini (GEMINI_API_KEY) no es válida o no tiene permiso.', 503)
+    if (/API key/i.test(detail) || res.status === 401 || res.status === 403) throw new GeminiError('La clave de Gemini (GEMINI_API_KEY) no es válida o no tiene permiso.', 503)
     if (res.status === 404) throw new GeminiError(`Gemini no reconoce el modelo "${model}".`, 503)
-    throw new GeminiError('Gemini no respondió. Probá de nuevo.', 502)
+    // Google's own explanation, so the problem can be told apart.
+    let why = ''
+    try {
+      why = String((JSON.parse(detail) as { error?: { message?: string } }).error?.message ?? '')
+    } catch {
+      why = detail
+    }
+    why = why.replace(/\s+/g, ' ').trim().slice(0, 300)
+    throw new GeminiError(`Gemini no respondió (${model}, error ${res.status}${why ? `: ${why}` : ''}). Probá de nuevo.`, 502)
   }
 
   const data = (await res.json()) as {

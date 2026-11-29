@@ -1,7 +1,7 @@
 /** Run with: npm run test:mcp */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { planWithGemini, rankModels } from './gemini.ts'
+import { forgetModels, planWithGemini, rankModels } from './gemini.ts'
 
 const m = (name: string, methods = ['generateContent']) => ({ name: `models/${name}`, supportedGenerationMethods: methods })
 
@@ -44,6 +44,7 @@ test('skips models that no longer exist or are not in the free plan', async () =
   }) as typeof fetch
   process.env.GEMINI_API_KEY = 'k'
   process.env.GEMINI_MODEL = 'gemini-2.5-flash'
+  forgetModels()
   try {
     assert.equal((await planWithGemini('sys', 'hola')).titulo, 'T')
     assert.deepEqual(tried, ['gemini-2.5-flash', 'gemini-4-flash', 'gemini-4-neon'])
@@ -51,5 +52,35 @@ test('skips models that no longer exist or are not in the free plan', async () =
     globalThis.fetch = realFetch
     console.warn = realWarn
     delete process.env.GEMINI_MODEL
+  }
+})
+
+test('a rejected field is left out, an overloaded model is skipped, and errors say why', async () => {
+  const plan = { resumen: 'r', titulo: 'T', icono: 'x', subtitulo: 's', bases: [{ titulo: 'B', icono: 'b', nombre_columna_titulo: 'N', propiedades: [], vistas: [], filas: [] }], acciones_rapidas: [], indicadores: [], secciones: [] }
+  const calls: string[] = []
+  const realFetch = globalThis.fetch
+  const realLog = console.error
+  console.error = () => {}
+  let mode: 'recover' | 'fail' = 'recover'
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.includes('?pageSize')) return Response.json({ models: [m('gemini-9-flash'), m('gemini-8-flash')] })
+    const model = /models\/([^:]+):/.exec(url)![1]
+    const body = JSON.parse(String(init?.body))
+    calls.push(`${model}:${body.generationConfig ? Object.keys(body.generationConfig).length : 0}`)
+    if (mode === 'fail') return Response.json({ error: { message: 'Invalid argument xyz' } }, { status: 400 })
+    if (model === 'gemini-9-flash') return Response.json({ error: { message: 'overloaded' } }, { status: 503 })
+    if (body.generationConfig?.maxOutputTokens) return Response.json({ error: { message: 'maxOutputTokens too big' } }, { status: 400 })
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(plan) }] }, finishReason: 'STOP' }] })
+  }) as typeof fetch
+  process.env.GEMINI_API_KEY = 'k'
+  forgetModels()
+  try {
+    assert.equal((await planWithGemini('sys', 'hola')).titulo, 'T')
+    assert.deepEqual(calls, ['gemini-9-flash:2', 'gemini-8-flash:2', 'gemini-8-flash:1'])
+    mode = 'fail'
+    await assert.rejects(planWithGemini('sys', 'hola'), /error 400: Invalid argument xyz/)
+  } finally {
+    globalThis.fetch = realFetch
+    console.error = realLog
   }
 })
