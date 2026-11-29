@@ -11,6 +11,7 @@ import type {
   SearchResult,
   ShareInfo,
 } from '@/lib/types'
+import type { PagePlan } from '@/lib/ai/page-plan-schema'
 import type { DatabaseDef, DbRow, PageLayout, PropertyDef, RowValue, ViewDef } from '@/lib/db-types'
 
 const API_BASE = '/api'
@@ -76,6 +77,23 @@ export async function createPage(payload: {
     body: JSON.stringify(payload),
   })
   return data.page
+}
+
+/** Page assistant: Claude proposes a page (or changes the plan it proposed). */
+export async function planPageWithAI(pedido: string, plan?: PagePlan | null): Promise<PagePlan> {
+  const data = await jsonFetch<{ plan: PagePlan }>(`${API_BASE}/ai/pagina`, {
+    method: 'POST',
+    body: JSON.stringify({ pedido, plan: plan ?? undefined }),
+  })
+  return data.plan
+}
+
+/** Creates the page the assistant proposed. */
+export async function createPageFromPlan(plan: PagePlan): Promise<{ page: PageSummary; warnings: string[] }> {
+  return jsonFetch<{ page: PageSummary; warnings: string[] }>(`${API_BASE}/ai/pagina/crear`, {
+    method: 'POST',
+    body: JSON.stringify({ plan }),
+  })
 }
 
 export async function deletePage(pageId: string): Promise<void> {
