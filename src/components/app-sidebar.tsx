@@ -655,6 +655,13 @@ function NewPageMenu({
             <span className="block text-xs text-muted-foreground">Tabla con propiedades y vistas a medida</span>
           </span>
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onCreate('notion')} className="cursor-pointer items-start gap-2 py-2">
+          <span className="text-base leading-5">⬇️</span>
+          <span>
+            <span className="block text-sm">Importar de Notion</span>
+            <span className="block text-xs text-muted-foreground">Subí el .zip exportado y se arma el tablero con sus tarjetas</span>
+          </span>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onCreate('arquitectura')} className="cursor-pointer items-start gap-2 py-2">
           <span className="text-base leading-5">🏛️</span>
