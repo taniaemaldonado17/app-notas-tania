@@ -1087,3 +1087,10 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; user-selec
 /* Let long text inside a card wrap onto the next line instead of being cut. */
 .cal-card .truncate { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .cal-card .overflow-hidden { overflow: visible; flex-wrap: wrap; }
+
+/* Columns (/2 columnas…): side by side, one under the other on a phone, as in Notion. */
+@media (max-width: 640px) {
+  .bn-block-column-list {
+    flex-direction: column;
+  }
+}
