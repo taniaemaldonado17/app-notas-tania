@@ -6,7 +6,9 @@ import {
   ChevronsLeft,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileText,
+  LayoutTemplate,
   House,
   LogOut,
   MoreHorizontal,
@@ -25,8 +27,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useWorkspace } from '@/lib/workspace-store'
-import { fetchFavoriteCards } from '@/lib/api'
+import { REUNIONES_TARGET, useWorkspace } from '@/lib/workspace-store'
+import { fetchFavoriteCards, fetchPageSections, type PageSections } from '@/lib/api'
+import { REUNIONES_TITLE_RE } from '@/lib/templates/reuniones'
 import type { FavoriteCard, NewPageType, PageSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -42,6 +45,8 @@ type Props = {
   onToggleFavoritePage: (pageId: string) => void
   onDeletePage: (pageId: string) => void
   onLeavePage: (pageId: string) => void
+  /** Copy a page: with its content, or only the structure (as a template). */
+  onDuplicatePage: (pageId: string, withContent: boolean) => void
 }
 
 /** Notion-style left navigation: search, favourites and the page list. */
@@ -56,6 +61,7 @@ export function AppSidebar({
   onToggleFavoritePage,
   onDeletePage,
   onLeavePage,
+  onDuplicatePage,
 }: Props) {
   const { data: session } = useSession()
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen)
@@ -241,6 +247,7 @@ export function AppSidebar({
                     onRename={(title) => onRenamePage(p.id, title)}
                     onToggleFavorite={() => onToggleFavoritePage(p.id)}
                     onDelete={() => onDeletePage(p.id)}
+                    onDuplicate={(withContent) => onDuplicatePage(p.id, withContent)}
                   />
                 </li>
               ))}
@@ -270,6 +277,7 @@ export function AppSidebar({
                     onRename={(title) => onRenamePage(p.id, title)}
                     onToggleFavorite={() => onToggleFavoritePage(p.id)}
                     onDelete={() => onLeavePage(p.id)}
+                    onDuplicate={(withContent) => onDuplicatePage(p.id, withContent)}
                   />
                 </li>
               ))}
@@ -368,6 +376,7 @@ function PageRow({
   onRename,
   onToggleFavorite,
   onDelete,
+  onDuplicate,
 }: {
   page: PageSummary
   active: boolean
@@ -376,8 +385,10 @@ function PageRow({
   onRename: (title: string) => void
   onToggleFavorite: () => void
   onDelete: () => void
+  onDuplicate: (withContent: boolean) => void
 }) {
   const [renaming, setRenaming] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState(page.title)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -419,6 +430,7 @@ function PageRow({
   }
 
   return (
+    <div>
     <div
       className={cn(
         'group/row flex h-8 items-center rounded-md hover:bg-sidebar-accent',
@@ -427,13 +439,23 @@ function PageRow({
     >
       <button
         type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="ml-0.5 flex h-6 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/60 hover:text-foreground"
+        aria-expanded={expanded}
+        aria-label={expanded ? `Ocultar secciones de ${page.title}` : `Mostrar secciones de ${page.title}`}
+        title={expanded ? 'Ocultar secciones' : 'Ver secciones'}
+      >
+        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+      </button>
+      <button
+        type="button"
         onClick={onSelect}
         onDoubleClick={() => {
           setDraft(page.title)
           setRenaming(true)
         }}
         className={cn(
-          'flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-sm',
+          'flex h-full min-w-0 flex-1 items-center gap-2 pl-0.5 pr-2 text-left text-sm',
           active ? 'font-medium text-foreground' : 'text-sidebar-foreground/85'
         )}
         aria-current={active ? 'page' : undefined}
@@ -481,6 +503,17 @@ function PageRow({
             <Pencil className="mr-2 h-3.5 w-3.5" />
             Cambiar nombre
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onDuplicate(true)} className="cursor-pointer text-sm">
+            <Copy className="mr-2 h-3.5 w-3.5" />
+            Duplicar
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onDuplicate(false)} className="cursor-pointer items-start text-sm">
+            <LayoutTemplate className="mr-2 mt-0.5 h-3.5 w-3.5" />
+            <span>
+              <span className="block">Usar como plantilla</span>
+              <span className="block text-xs text-muted-foreground">Copia la estructura, sin las filas ni tarjetas</span>
+            </span>
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           {page.role === 'member' ? (
             <DropdownMenuItem
@@ -503,6 +536,88 @@ function PageRow({
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+    {expanded && <PageSectionsList page={page} onSelect={onSelect} />}
+    </div>
+  )
+}
+
+/** Shortcuts to the parts of a page (databases and views, or columns), plus "Reuniones". */
+function PageSectionsList({ page, onSelect }: { page: PageSummary; onSelect: () => void }) {
+  const focusInPage = useWorkspace((s) => s.focusInPage)
+  const sectionsVersion = useWorkspace((s) => s.sectionsVersion)
+  const [data, setData] = useState<PageSections | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchPageSections(page.id)
+      .then((d) => {
+        if (!cancelled) setData(d)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [page.id, sectionsVersion])
+
+  function go(targetId: string, viewId?: string) {
+    // The page reads the request when it opens (or right away if it's open).
+    focusInPage({ pageId: page.id, targetId, viewId })
+    onSelect()
+  }
+
+  const sub = 'flex h-7 w-full items-center gap-2 rounded-md pl-7 pr-2 text-left text-[13px] text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-foreground'
+
+  if (failed) return <p className="py-1 pl-8 text-xs text-muted-foreground">No se pudieron cargar las secciones.</p>
+  if (!data) return <p className="py-1 pl-8 text-xs text-muted-foreground">Cargando…</p>
+
+  const isDb = data.kind === 'databases'
+  const hasReuniones = isDb ? data.databases.some((d) => REUNIONES_TITLE_RE.test(d.title)) : data.columns.some((c) => REUNIONES_TITLE_RE.test(c.title))
+
+  return (
+    <ul className="space-y-px pb-1">
+      {isDb
+        ? data.databases.map((d) => (
+            <li key={d.id}>
+              <button type="button" onClick={() => go(d.id)} className={sub}>
+                <span className="w-4 shrink-0 text-center text-sm leading-none">{d.icon || '🗃️'}</span>
+                <span className="min-w-0 flex-1 truncate">{d.title || 'Sin título'}</span>
+              </button>
+              {d.views.length > 1 && (
+                <ul>
+                  {d.views.map((v) => (
+                    <li key={v.id}>
+                      <button type="button" onClick={() => go(d.id, v.id)} className={cn(sub, 'h-6 pl-11 text-xs')}>
+                        <span className="text-muted-foreground">•</span>
+                        {v.icon && <span className="shrink-0">{v.icon}</span>}
+                        <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))
+        : data.columns.map((c) => (
+            <li key={c.id}>
+              <button type="button" onClick={() => go(c.id)} className={sub}>
+                <span className="w-4 shrink-0 text-center text-xs text-muted-foreground">▤</span>
+                <span className="min-w-0 flex-1 truncate">{c.title || 'Sin título'}</span>
+              </button>
+            </li>
+          ))}
+      {!hasReuniones && (
+        <li>
+          <button type="button" onClick={() => go(REUNIONES_TARGET)} className={sub} title="Crea la sección Reuniones para guardar las minutas">
+            <span className="w-4 shrink-0 text-center text-sm leading-none">📝</span>
+            <span className="min-w-0 flex-1 truncate">Reuniones</span>
+            <Plus className="h-3 w-3 shrink-0 text-muted-foreground" />
+          </button>
+        </li>
+      )}
+    </ul>
   )
 }
 
@@ -545,7 +660,14 @@ function NewPageMenu({
           <span className="text-base leading-5">🏛️</span>
           <span>
             <span className="block text-sm">Plantilla: Seguimiento de proyectos</span>
-            <span className="block text-xs text-muted-foreground">Proyectos, tareas, planos, honorarios y vencimientos (con ejemplos)</span>
+            <span className="block text-xs text-muted-foreground">Proyectos, tareas, planos, honorarios, reuniones y vencimientos (con ejemplos)</span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onCreate('programacion')} className="cursor-pointer items-start gap-2 py-2">
+          <span className="text-base leading-5">💻</span>
+          <span>
+            <span className="block text-sm">Plantilla: Desarrollo de software</span>
+            <span className="block text-xs text-muted-foreground">Tareas, bugs, sprints, reuniones y documentación de una app (con ejemplos)</span>
           </span>
         </DropdownMenuItem>
       </DropdownMenuContent>

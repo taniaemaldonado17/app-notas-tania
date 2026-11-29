@@ -289,7 +289,7 @@ export function buildView(db: DatabaseDef, spec: ViewSpec, databases: DatabaseDe
 /* --------------------------- Dashboard (layout) ---------------------------- */
 
 const sectionLabel = (s: LayoutSection) =>
-  s.type === 'view' ? s.title : s.type === 'heading' ? s.text : s.type === 'actions' ? 'acciones rápidas' : 'indicadores'
+  s.type === 'view' ? s.title : s.type === 'heading' ? s.text : s.type === 'actions' ? 'acciones rápidas' : s.type === 'text' ? 'texto' : 'indicadores'
 
 /** Where to put a new section: 'inicio', 'final' (default) or 'despues_de:<título>'. */
 export function insertSection(layout: PageLayout, section: LayoutSection, position?: string): PageLayout {
@@ -413,6 +413,7 @@ export function describeStructure(databases: DatabaseDef[], layout: PageLayout |
     tablero: (layout?.sections ?? []).map((s) => {
       if (s.type === 'view') return { seccion: 'vista', titulo: s.title, base: dbTitle(s.databaseId), vista: databases.find((d) => d.id === s.databaseId)?.views.find((v) => v.id === s.viewId)?.name ?? s.viewId }
       if (s.type === 'heading') return { seccion: 'título', texto: s.text }
+      if (s.type === 'text') return { seccion: 'texto', bloques: Array.isArray(s.blocks) ? s.blocks.length : 0 }
       if (s.type === 'actions') return { seccion: 'acciones rápidas', acciones: s.items.map((a) => `${a.label} → ${dbTitle(a.databaseId)}${a.content ? ' (con plantilla)' : ''}`) }
       return {
         seccion: 'indicadores',

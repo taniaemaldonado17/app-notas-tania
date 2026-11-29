@@ -4,6 +4,7 @@ import { accessiblePageWhere, getAuthUserId } from '@/lib/auth-helpers'
 import { migrateLegacyFavorites } from '@/lib/favorites'
 import { createDatabasesPage } from '@/lib/db-server'
 import { buildArquitecturaTemplate } from '@/lib/templates/arquitectura'
+import { buildProgramacionTemplate } from '@/lib/templates/programacion'
 
 /** Pages the user owns plus pages shared with them. */
 export async function GET() {
@@ -59,7 +60,13 @@ export async function POST(req: Request) {
     const template = (body?.template ?? '').toString()
 
     if (kind === 'databases') {
-      const built = template === 'arquitectura' ? buildArquitecturaTemplate(body?.examples !== false) : null
+      const examples = body?.examples !== false
+      const built =
+        template === 'arquitectura'
+          ? buildArquitecturaTemplate(examples)
+          : template === 'programacion'
+            ? buildProgramacionTemplate(examples)
+            : null
       const id = await createDatabasesPage(userId, {
         title: title || 'Nueva base de datos',
         icon: icon ?? '🗃️',

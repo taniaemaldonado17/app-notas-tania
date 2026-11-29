@@ -265,11 +265,28 @@ export function quickActionValues(action: QuickAction, db: Pick<DatabaseDef, 'pr
   return out
 }
 
+/**
+ * How much of the row a dashboard block takes. Blocks narrower than 'full'
+ * sit side by side (like Notion columns): two 'half', three 'third', etc.
+ */
+export type SectionWidth = 'full' | 'half' | 'third' | 'two_thirds'
+
+export const SECTION_WIDTHS: { id: SectionWidth; label: string }[] = [
+  { id: 'full', label: 'Ancho completo' },
+  { id: 'half', label: 'Mitad (½)' },
+  { id: 'third', label: 'Un tercio (⅓)' },
+  { id: 'two_thirds', label: 'Dos tercios (⅔)' },
+]
+
+type SectionBase = { id: string; width?: SectionWidth }
+
 export type LayoutSection =
-  | { id: string; type: 'actions'; items: QuickAction[] }
-  | { id: string; type: 'stats'; items: StatItem[] }
-  | { id: string; type: 'view'; title: string; icon?: string; databaseId: string; viewId: string }
-  | { id: string; type: 'heading'; text: string }
+  | (SectionBase & { type: 'actions'; items: QuickAction[] })
+  | (SectionBase & { type: 'stats'; items: StatItem[] })
+  | (SectionBase & { type: 'view'; title: string; icon?: string; databaseId: string; viewId: string })
+  | (SectionBase & { type: 'heading'; text: string })
+  /** Free content written like a document: any block from the "/" menu. */
+  | (SectionBase & { type: 'text'; blocks: unknown[] })
 
 export type PageLayout = {
   sections: LayoutSection[]

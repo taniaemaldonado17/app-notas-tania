@@ -69,12 +69,30 @@ export async function createPage(payload: {
   title: string
   icon?: string | null
   kind?: 'board' | 'databases'
-  template?: 'arquitectura'
+  template?: 'arquitectura' | 'programacion'
   examples?: boolean
 }): Promise<PageSummary> {
   const data = await jsonFetch<{ page: PageSummary }>(`${API_BASE}/pages`, {
     method: 'POST',
     body: JSON.stringify(payload),
+  })
+  return data.page
+}
+
+export type PageSections = {
+  kind: string
+  databases: { id: string; title: string; icon: string | null; views: { id: string; name: string; icon: string | null }[] }[]
+  columns: { id: string; title: string }[]
+}
+
+export async function fetchPageSections(pageId: string): Promise<PageSections> {
+  return jsonFetch<PageSections>(`${API_BASE}/pages/${pageId}/secciones`)
+}
+
+export async function duplicatePage(pageId: string, withContent: boolean): Promise<PageSummary> {
+  const data = await jsonFetch<{ page: PageSummary }>(`${API_BASE}/pages/${pageId}/duplicate`, {
+    method: 'POST',
+    body: JSON.stringify({ withContent }),
   })
   return data.page
 }

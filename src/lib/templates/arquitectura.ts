@@ -14,6 +14,7 @@ import {
   type SelectOption,
   type ViewDef,
 } from '@/lib/db-types'
+import { buildReunionesDatabase, minutaContent } from '@/lib/templates/reuniones'
 
 export type TemplateDatabase = Omit<DatabaseDef, 'pageId' | 'rows'> & {
   rows: { id: string; title: string; icon: string | null; values: Record<string, RowValue>; position: number; content?: string | null }[]
@@ -428,6 +429,18 @@ export function buildArquitecturaTemplate(withExamples = true): BuiltTemplate {
       ].map((row, i) => ({ ...row, position: i }))
     : []
 
+  /* -------------------------------- Reuniones -------------------------------- */
+  const reuniones = buildReunionesDatabase({
+    kinds: [
+      ['Reunión con cliente', 'green'],
+      ['Visita de obra', 'orange'],
+      ['Reunión interna', 'blue'],
+      ['Gestoría / Municipio', 'purple'],
+      ['Proveedores', 'yellow'],
+    ],
+    relation: { databaseId: proyectosId, name: 'Proyecto' },
+  })
+
   /* -------------------------------- Dashboard -------------------------------- */
   const layout: PageLayout = {
     showSources: true,
@@ -439,6 +452,7 @@ export function buildArquitecturaTemplate(withExamples = true): BuiltTemplate {
           { id: newId('qa'), label: 'Nuevo proyecto', databaseId: proyectosId, values: { [P.estado]: estado.activo.id } },
           { id: newId('qa'), label: 'Nueva tarea', databaseId: elementosId, values: { [E.tipo]: tipoEl.tarea.id, [E.estado]: estadoEl.pendiente.id } },
           { id: newId('qa'), label: 'Nuevo plano', databaseId: elementosId, values: { [E.tipo]: tipoEl.plano.id, [E.estado]: estadoEl.curso.id } },
+          { id: newId('qa'), label: 'Nueva minuta', databaseId: reuniones.id, values: { [reuniones.ids.fecha]: 'today' }, content: minutaContent() },
         ],
       },
       {
@@ -491,6 +505,7 @@ export function buildArquitecturaTemplate(withExamples = true): BuiltTemplate {
       { id: newId('sec'), type: 'view', title: 'Registro de planos', icon: '📐', databaseId: elementosId, viewId: ev.planos },
       { id: newId('sec'), type: 'view', title: 'Tablero de tareas', icon: '✅', databaseId: elementosId, viewId: ev.tareas },
       { id: newId('sec'), type: 'view', title: 'Todos los proyectos', icon: '🖼️', databaseId: proyectosId, viewId: pv.galeria },
+      { id: newId('sec'), type: 'view', title: 'Últimas reuniones', icon: '📝', databaseId: reuniones.id, viewId: reuniones.ids.recientes },
     ],
   }
 
@@ -502,6 +517,7 @@ export function buildArquitecturaTemplate(withExamples = true): BuiltTemplate {
     databases: [
       { id: proyectosId, title: 'Proyectos', icon: '🏛️', position: 0, properties: proyectosProps, views: proyectosViews, rows: proyectosRows },
       { id: elementosId, title: 'Tareas y entregables', icon: '🗂️', position: 1, properties: elementosProps, views: elementosViews, rows: elementosRows },
+      { id: reuniones.id, title: reuniones.title, icon: reuniones.icon, position: 2, properties: reuniones.properties, views: reuniones.views, rows: [] },
     ],
   }
 }

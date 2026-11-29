@@ -2,7 +2,28 @@
 
 import { create } from 'zustand'
 
+/** Focus target meaning "the page's meetings section" (created if missing). */
+export const REUNIONES_TARGET = '__reuniones__'
+
+/** A part of a page to scroll to after opening it from the sidebar. */
+export type PageFocus = {
+  pageId: string
+  /** A database (databases pages) or a column (boards). */
+  targetId: string
+  /** Database view to show. */
+  viewId?: string
+  /** Changes on every request, so the same target can be focused twice. */
+  nonce: number
+}
+
 type WorkspaceUIState = {
+  pageFocus: PageFocus | null
+  focusInPage: (f: Omit<PageFocus, 'nonce'>) => void
+  clearPageFocus: () => void
+  /** Bumped when a page's databases or columns change from a shortcut. */
+  sectionsVersion: number
+  bumpSections: () => void
+
   /** Card currently open in the side panel (or null). */
   selectedCardId: string | null
   /** Open the side panel for a given card. */
@@ -42,6 +63,12 @@ type WorkspaceUIState = {
 }
 
 export const useWorkspace = create<WorkspaceUIState>((set) => ({
+  pageFocus: null,
+  focusInPage: (f) => set({ pageFocus: { ...f, nonce: Date.now() } }),
+  clearPageFocus: () => set({ pageFocus: null }),
+  sectionsVersion: 0,
+  bumpSections: () => set((s) => ({ sectionsVersion: s.sectionsVersion + 1 })),
+
   selectedCardId: null,
   openCard: (cardId) => set({ selectedCardId: cardId }),
   closeCard: () => set({ selectedCardId: null }),
