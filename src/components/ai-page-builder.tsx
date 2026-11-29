@@ -21,7 +21,7 @@ const VIEW_LABELS: Record<string, string> = {
 
 /**
  * "¿En qué puedo ayudarte hoy?": the person says what they want to
- * organize, Claude proposes a whole page (bases, views, dashboard and
+ * organize, Gemini proposes a whole page (bases, views, dashboard and
  * examples), they ask for changes until it fits, and then it's created.
  */
 export function AiPageBuilder({

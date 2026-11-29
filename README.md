@@ -78,7 +78,7 @@ El resto de las cuentas usa normalmente lo que se les compartió, pero no puede 
 
 ### Asistente «Crear con IA»
 
-En el menú de página nueva, «Crear con IA» pregunta qué querés organizar y arma la página desde cero (bases de datos, vistas, botones, indicadores y ejemplos) con Claude. Necesita `ANTHROPIC_API_KEY`: creá una clave en [platform.claude.com](https://platform.claude.com) → API Keys y agregala en `.env` (en Vercel: Settings › Environment Variables, y después Redeploy). Cada pedido (armar o cambiar una página) cuesta aproximadamente entre 10 y 30 centavos de dólar de la cuenta de la API.
+En el menú de página nueva, «Crear con IA» pregunta qué querés organizar y arma la página desde cero (bases de datos, vistas, botones, indicadores y ejemplos) con Gemini, de Google. Usa el plan gratis de Google AI Studio: entrá a [aistudio.google.com](https://aistudio.google.com) con tu cuenta de Google → **Get API key** → **Create API key**, y pegala como `GEMINI_API_KEY` en `.env` (en Vercel: Settings › Environment Variables, y después Redeploy). No hace falta cargar tarjeta. El plan gratis tiene un límite de pedidos por minuto y por día; si se pasa, el asistente avisa que hay que esperar. Opcional: `GEMINI_MODEL` para usar otro modelo (por defecto `gemini-2.5-flash`).
 
 ### 5. Levantar el servidor de desarrollo
 

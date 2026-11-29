@@ -3,11 +3,11 @@
  * databases page with its bases, properties, views, example rows and the
  * dashboard (quick actions, indicators and view sections).
  *
- * Claude answers in this exact shape (structured outputs), the person sees
+ * Gemini answers in this shape (checked with this schema), the person sees
  * it as a preview, and the same plan comes back to be created. Names are
  * plain words ("Estado", "En curso"): page-plan.ts turns them into ids.
  */
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const
 
