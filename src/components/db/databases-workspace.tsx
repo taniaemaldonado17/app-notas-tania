@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import {
   ArrowDown,
+  Columns3,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -17,6 +19,7 @@ import {
   Settings2,
   Table2,
   Trash2,
+  Type,
   Zap,
 } from 'lucide-react'
 import {
@@ -40,7 +43,8 @@ import { ImportDialog } from '@/components/db/import-dialog'
 import { FilterEditor } from '@/components/db/view-toolbar'
 import { ColorDot } from '@/components/db/chips'
 import { useDatabasesPage } from '@/hooks/use-databases-page'
-import { useWorkspace } from '@/lib/workspace-store'
+import { REUNIONES_TARGET, useWorkspace } from '@/lib/workspace-store'
+import { buildReunionesDatabase, minutaContent, REUNIONES_TITLE_RE } from '@/lib/templates/reuniones'
 import { resolveValue, rowMatchesFilters, type ResolveCtx } from '@/lib/db-resolve'
 import * as api from '@/lib/api'
 import {
@@ -55,9 +59,25 @@ import {
   type PageLayout,
   type QuickAction,
   type RowValue,
+  type SectionWidth,
   type StatItem,
+  SECTION_WIDTHS,
 } from '@/lib/db-types'
+import type { DocBlock } from '@/lib/blocks'
 import { cn } from '@/lib/utils'
+
+const RichEditor = dynamic(() => import('@/components/rich-editor'), {
+  ssr: false,
+  loading: () => <div className="h-10" />,
+})
+
+/** Grid span of a dashboard block (6-column grid on wide screens). */
+const WIDTH_CLASS: Record<SectionWidth, string> = {
+  full: 'lg:col-span-6',
+  half: 'lg:col-span-3',
+  third: 'lg:col-span-2',
+  two_thirds: 'lg:col-span-4',
+}
 
 type Props = {
   pageId: string
@@ -182,6 +202,47 @@ function Dashboard({ databases, layout }: { databases: DatabaseDef[]; layout: Pa
   const [sourcesOpen, setSourcesOpen] = useState(!hasViews)
   const [importOpen, setImportOpen] = useState(false)
 
+  // Opened from the sidebar shortcut to a database or one of its views.
+  const focus = useWorkspace((s) => s.pageFocus)
+  const clearFocus = useWorkspace((s) => s.clearPageFocus)
+  const bumpSections = useWorkspace((s) => s.bumpSections)
+  const pageId = ws.page?.id
+  const handledFocus = useRef<number | null>(null)
+  useEffect(() => {
+    if (!focus || focus.pageId !== pageId || handledFocus.current === focus.nonce) return
+    handledFocus.current = focus.nonce
+    setSourcesOpen(true)
+    void (async () => {
+      let target: string | null = focus.targetId
+      if (target === REUNIONES_TARGET) target = await ensureReuniones()
+      // Cleared after the source databases have mounted and picked the view.
+      window.setTimeout(() => {
+        clearFocus()
+        if (target) document.getElementById(`db-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 150)
+    })()
+  }, [focus, pageId, clearFocus])
+
+  /** The page's meetings database; created (with a "Nueva minuta" action) if missing. */
+  async function ensureReuniones(): Promise<string | null> {
+    const existing = databases.find((d) => REUNIONES_TITLE_RE.test(d.title))
+    if (existing) return existing.id
+    const created = await ws.createDatabase('Reuniones')
+    if (!created) return null
+    const r = buildReunionesDatabase()
+    ws.updateDatabase(created.id, { icon: r.icon, properties: r.properties, views: r.views })
+    const action: QuickAction = { id: newId('qa'), label: 'Nueva minuta', databaseId: created.id, values: { [r.ids.fecha]: 'today' }, content: minutaContent() }
+    const actions = layout.sections.find((s) => s.type === 'actions')
+    save(
+      actions
+        ? layout.sections.map((s) => (s.id === actions.id && s.type === 'actions' ? { ...s, items: [...s.items, action] } : s))
+        : [{ id: newId('sec'), type: 'actions', items: [action] }, ...layout.sections]
+    )
+    // After the debounced schema save, so the sidebar shows the new icon.
+    window.setTimeout(bumpSections, 1500)
+    return created.id
+  }
+
   function save(sections: LayoutSection[]) {
     ws.updateLayout({ ...layout, sections })
   }
@@ -202,6 +263,8 @@ function Dashboard({ databases, layout }: { databases: DatabaseDef[]; layout: Pa
 
   return (
     <div className="mx-auto w-full max-w-[1800px] space-y-8 px-4 pb-16 sm:px-8">
+      {layout.sections.length > 0 && (
+      <div className="grid grid-cols-1 gap-x-8 gap-y-8 lg:grid-cols-6">
       {layout.sections.map((s, i) => (
         <SectionFrame
           key={s.id}
@@ -210,6 +273,7 @@ function Dashboard({ databases, layout }: { databases: DatabaseDef[]; layout: Pa
           last={i === layout.sections.length - 1}
           onMove={(d) => move(s.id, d)}
           onRemove={() => remove(s.id)}
+          onWidth={(width) => patchSection(s.id, { width })}
         >
           {s.type === 'stats' && <StatsSection section={s} databases={databases} onChange={(items) => patchSection(s.id, { items })} />}
           {s.type === 'actions' && <ActionsSection section={s} databases={databases} onChange={(items) => patchSection(s.id, { items })} />}
@@ -225,10 +289,13 @@ function Dashboard({ databases, layout }: { databases: DatabaseDef[]; layout: Pa
             />
           )}
           {s.type === 'view' && <ViewSection section={s} databases={databases} onChange={(p) => patchSection(s.id, p)} />}
+          {s.type === 'text' && <TextSection section={s} pageId={ws.page?.id} onChange={(blocks) => patchSection(s.id, { blocks })} />}
         </SectionFrame>
       ))}
+      </div>
+      )}
 
-      <AddSectionMenu databases={databases} onAdd={(section) => save([...layout.sections, section])} />
+      <AddSectionMenu databases={databases} onAdd={(...added) => save([...layout.sections, ...added])} />
 
       {/* Source databases */}
       <section className="space-y-4 border-t border-border pt-6">
@@ -280,6 +347,7 @@ function SectionFrame({
   last,
   onMove,
   onRemove,
+  onWidth,
   children,
 }: {
   section: LayoutSection
@@ -287,13 +355,41 @@ function SectionFrame({
   last: boolean
   onMove: (delta: number) => void
   onRemove: () => void
+  onWidth: (width: SectionWidth) => void
   children: React.ReactNode
 }) {
   const label =
-    section.type === 'stats' ? 'indicadores' : section.type === 'actions' ? 'acciones rápidas' : section.type === 'heading' ? 'título' : 'vista'
+    section.type === 'stats'
+      ? 'indicadores'
+      : section.type === 'actions'
+        ? 'acciones rápidas'
+        : section.type === 'heading'
+          ? 'título'
+          : section.type === 'text'
+            ? 'texto'
+            : 'vista'
+  const width = section.width ?? 'full'
   return (
-    <div className="group/section relative">
-      <div className="absolute -top-3 right-0 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 opacity-0 shadow-sm transition focus-within:opacity-100 group-hover/section:opacity-100">
+    <div className={cn('group/section relative min-w-0', WIDTH_CLASS[width] ?? WIDTH_CLASS.full)}>
+      <div className="absolute -top-3 right-0 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 opacity-0 shadow-sm transition focus-within:opacity-100 group-hover/section:opacity-100 has-[[data-state=open]]:opacity-100">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={`Ancho del bloque de ${label}`} title="Ancho (poner bloques uno al lado del otro)">
+              <Columns3 className="h-3.5 w-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Ancho del bloque</DropdownMenuLabel>
+            {SECTION_WIDTHS.map((w) => (
+              <DropdownMenuItem key={w.id} onClick={() => onWidth(w.id)} className={cn('cursor-pointer text-sm', w.id === width && 'font-medium text-foreground')}>
+                {w.label}
+                {w.id === width && <span className="ml-auto text-xs">✓</span>}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <p className="px-2 py-1 text-[11px] leading-snug text-muted-foreground">Los bloques angostos se ponen uno al lado del otro, como columnas.</p>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button type="button" disabled={first} onClick={() => onMove(-1)} className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30" aria-label={`Subir ${label}`} title="Subir">
           <ArrowUp className="h-3.5 w-3.5" />
         </button>
@@ -313,6 +409,53 @@ function SectionFrame({
         </button>
       </div>
       {children}
+    </div>
+  )
+}
+
+/* ------------------------------ Text section ------------------------------ */
+
+/** Free content on the page: write, or type "/" to insert any block. */
+function TextSection({
+  section,
+  pageId,
+  onChange,
+}: {
+  section: Extract<LayoutSection, { type: 'text' }>
+  pageId?: string
+  onChange: (blocks: unknown[]) => void
+}) {
+  const timer = useRef<number | null>(null)
+  const latest = useRef<DocBlock[] | null>(null)
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const initial = useMemo(() => (Array.isArray(section.blocks) ? (section.blocks as DocBlock[]) : []), [section.id])
+
+  // Save what's pending when leaving the page.
+  useEffect(
+    () => () => {
+      if (timer.current) {
+        window.clearTimeout(timer.current)
+        if (latest.current) onChangeRef.current(latest.current)
+      }
+    },
+    []
+  )
+
+  return (
+    <div className="dashboard-text min-h-10 sm:-ml-7">
+      <RichEditor
+        initialBlocks={initial}
+        pageId={pageId}
+        onChange={(blocks) => {
+          latest.current = blocks
+          if (timer.current) window.clearTimeout(timer.current)
+          timer.current = window.setTimeout(() => {
+            timer.current = null
+            onChangeRef.current(blocks)
+          }, 800)
+        }}
+      />
     </div>
   )
 }
@@ -694,7 +837,7 @@ function ActionEditor({
 
 /* ------------------------------ Add section ------------------------------- */
 
-function AddSectionMenu({ databases, onAdd }: { databases: DatabaseDef[]; onAdd: (s: LayoutSection) => void }) {
+function AddSectionMenu({ databases, onAdd }: { databases: DatabaseDef[]; onAdd: (...s: LayoutSection[]) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -703,7 +846,34 @@ function AddSectionMenu({ databases, onAdd }: { databases: DatabaseDef[]; onAdd:
           Agregar bloque
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-60">
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuItem onClick={() => onAdd({ id: newId('sec'), type: 'text', blocks: [] })} className="cursor-pointer items-start gap-2 text-sm">
+          <Type className="mt-0.5 h-3.5 w-3.5" />
+          <span>
+            <span className="block">Texto libre</span>
+            <span className="block text-xs text-muted-foreground">Escribí o usá / para notas, listas, imágenes, código…</span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="gap-2 text-sm">
+            <Columns3 className="h-3.5 w-3.5" />
+            Columnas de texto
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-48">
+            {([2, 3] as const).map((n) => (
+              <DropdownMenuItem
+                key={n}
+                onClick={() =>
+                  onAdd(...Array.from({ length: n }, () => ({ id: newId('sec'), type: 'text' as const, width: (n === 2 ? 'half' : 'third') as SectionWidth, blocks: [] })))
+                }
+                className="cursor-pointer text-sm"
+              >
+                {n} columnas
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className="gap-2 text-sm">
             <Table2 className="h-3.5 w-3.5" />

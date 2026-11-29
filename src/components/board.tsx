@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -19,7 +19,8 @@ import {
 } from '@dnd-kit/sortable'
 import { Plus } from 'lucide-react'
 import type { Card, Column, Page } from '@/lib/types'
-import { useWorkspace } from '@/lib/workspace-store'
+import { REUNIONES_TARGET, useWorkspace } from '@/lib/workspace-store'
+import { REUNIONES_TITLE_RE } from '@/lib/templates/reuniones'
 import { useWorkspacePage } from '@/hooks/use-workspace-page'
 import { ColumnItem } from '@/components/column-item'
 import { CardItem } from '@/components/card-item'
@@ -43,6 +44,28 @@ export function Board({ page, workspace }: Props) {
   const [activeColumnId, setActiveColumnId] = useState<string | null>(null)
   const [addingColumn, setAddingColumn] = useState(false)
   const [newColumnTitle, setNewColumnTitle] = useState('')
+
+  // Sidebar shortcut to a column, or to "Reuniones" (created if missing).
+  const focus = useWorkspace((s) => s.pageFocus)
+  const clearFocus = useWorkspace((s) => s.clearPageFocus)
+  const bumpSections = useWorkspace((s) => s.bumpSections)
+  const handledFocus = useRef<number | null>(null)
+  useEffect(() => {
+    if (!focus || focus.pageId !== page.id || handledFocus.current === focus.nonce) return
+    handledFocus.current = focus.nonce
+    void (async () => {
+      let target: string | null = focus.targetId
+      if (target === REUNIONES_TARGET) {
+        target = page.columns.find((c) => REUNIONES_TITLE_RE.test(c.title))?.id ?? (await workspace.createColumn('Reuniones'))
+        bumpSections()
+      }
+      clearFocus()
+      if (!target) return
+      window.setTimeout(() => {
+        document.getElementById(`col-${target}`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' })
+      }, 100)
+    })()
+  }, [focus, page.id, page.columns, workspace, clearFocus, bumpSections])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {

@@ -287,7 +287,9 @@ function AppShell() {
           ? { title: 'Sin título', icon: '📄' }
           : type === 'databases'
             ? { title: 'Nueva base de datos', icon: '🗃️', kind: 'databases' }
-            : { title: 'Seguimiento de proyectos', kind: 'databases', template: 'arquitectura' }
+            : type === 'programacion'
+              ? { title: 'Desarrollo de la app', kind: 'databases', template: 'programacion' }
+              : { title: 'Seguimiento de proyectos', kind: 'databases', template: 'arquitectura' }
       )
       setPages((ps) => [...(ps ?? []), created])
       selectPage(created.id)
@@ -319,6 +321,18 @@ function AppShell() {
     } catch {
       setPages((ps) => ps?.map((p) => (p.id === id ? { ...p, favorite: !favorite } : p)) ?? ps)
       toast.error('No se pudo actualizar favoritos')
+    }
+  }
+
+  async function handleDuplicatePage(id: string, withContent: boolean) {
+    const toastId = toast.loading(withContent ? 'Duplicando la página…' : 'Creando la plantilla…')
+    try {
+      const created = await api.duplicatePage(id, withContent)
+      setPages((ps) => [...(ps ?? []), created])
+      selectPage(created.id)
+      toast.success(withContent ? 'Página duplicada' : 'Plantilla creada: cambiale el nombre y empezá a cargarla', { id: toastId })
+    } catch {
+      toast.error('No se pudo duplicar la página', { id: toastId })
     }
   }
 
@@ -380,6 +394,7 @@ function AppShell() {
         onRenamePage={handleRenamePage}
         onToggleFavoritePage={handleToggleFavoritePage}
         onDeletePage={handleDeletePage}
+        onDuplicatePage={handleDuplicatePage}
         onLeavePage={handleLeavePage}
       />
       <SearchDialog

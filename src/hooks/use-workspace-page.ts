@@ -65,9 +65,9 @@ export function useWorkspacePage(pageId: string | null) {
 
   /* --------------------------- Columns -------------------------- */
 
-  const createColumn = useCallback(async (title: string) => {
+  const createColumn = useCallback(async (title: string): Promise<string | null> => {
     const current = pageRef.current
-    if (!current) return
+    if (!current) return null
     const previous = current
     const tempId = `tmp-col-${Date.now()}`
     const optimistic: Page = {
@@ -96,15 +96,18 @@ export function useWorkspacePage(pageId: string | null) {
       const latest = pageRef.current ?? optimistic
       const next: Page = {
         ...latest,
-        columns: latest.columns.map((c) => (c.id === tempId ? column : c)),
+        // The API returns the new column without its (empty) card list.
+        columns: latest.columns.map((c) => (c.id === tempId ? { ...column, cards: column.cards ?? [] } : c)),
       }
       pageRef.current = next
       setState((s) => ({ ...s, page: next }))
       toast.success('Columna creada')
+      return column.id
     } catch (err) {
       pageRef.current = previous
       setState((s) => ({ ...s, page: previous }))
       toast.error('No se pudo crear la columna')
+      return null
     }
   }, [])
 

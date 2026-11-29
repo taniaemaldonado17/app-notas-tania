@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Calendar as CalendarIcon,
   Copy,
@@ -41,6 +41,7 @@ import {
   type ViewType,
 } from '@/lib/db-types'
 import { cn } from '@/lib/utils'
+import { useWorkspace } from '@/lib/workspace-store'
 
 export const VIEW_ICONS: Record<ViewType, React.ComponentType<{ className?: string }>> = {
   table: Table2,
@@ -100,6 +101,12 @@ export function DatabaseBlock({
   const [search, setSearch] = useState('')
   const [renaming, setRenaming] = useState(false)
 
+  // Sidebar shortcut to one of this database's views.
+  const focus = useWorkspace((s) => s.pageFocus)
+  useEffect(() => {
+    if (!fixedViewId && focus?.targetId === db.id && focus.viewId) setActiveId(focus.viewId)
+  }, [focus, db.id, fixedViewId])
+
   const view = db.views.find((v) => v.id === (fixedViewId ?? activeId)) ?? db.views[0]
   if (!view) return null
 
@@ -133,7 +140,7 @@ export function DatabaseBlock({
   }
 
   return (
-    <section className="space-y-2">
+    <section className="scroll-mt-20 space-y-2" id={fixedViewId ? undefined : `db-${db.id}`}>
       {showTitle && (
         <div className="group/db flex items-center gap-2">
           {heading ?? (

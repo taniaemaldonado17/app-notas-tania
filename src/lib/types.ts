@@ -134,4 +134,4 @@ export type User = {
 }
 
 /** Kinds of page the user can create from the sidebar. */
-export type NewPageType = 'board' | 'databases' | 'arquitectura'
+export type NewPageType = 'board' | 'databases' | 'arquitectura' | 'programacion'

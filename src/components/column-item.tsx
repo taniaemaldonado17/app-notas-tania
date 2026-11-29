@@ -85,6 +85,7 @@ export function ColumnItem({ column, dimmedCardIds, workspace }: Props) {
     <div
       ref={sortable.setNodeRef}
       style={style}
+      id={`col-${column.id}`}
       className="flex w-72 shrink-0 flex-col rounded-lg border border-border bg-card/40"
     >
       {/* Header */}
