@@ -1,7 +1,7 @@
 /** Run with: npm run test:mcp */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { forgetModels, planWithGemini, rankModels } from './gemini.ts'
+import { forgetModels, pickCandidates, planWithGemini, rankModels } from './gemini.ts'
 
 const m = (name: string, methods = ['generateContent']) => ({ name: `models/${name}`, supportedGenerationMethods: methods })
 
@@ -76,9 +76,37 @@ test('a rejected field is left out, an overloaded model is skipped, and errors s
   forgetModels()
   try {
     assert.equal((await planWithGemini('sys', 'hola')).titulo, 'T')
-    assert.deepEqual(calls, ['gemini-9-flash:2', 'gemini-8-flash:2', 'gemini-8-flash:1'])
+    // 503: one more try after a short wait, then the next model.
+    assert.deepEqual(calls, ['gemini-9-flash:2', 'gemini-9-flash:2', 'gemini-8-flash:2', 'gemini-8-flash:1'])
     mode = 'fail'
     await assert.rejects(planWithGemini('sys', 'hola'), /error 400: Invalid argument xyz/)
+  } finally {
+    globalThis.fetch = realFetch
+    console.error = realLog
+  }
+})
+
+test('the models to try mix generations and kinds, so one busy generation does not take every try', () => {
+  const ranked = ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-argon', 'gemini-4-xenon', 'gemini-4-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash']
+  const picked = pickCandidates(ranked)
+  assert.deepEqual(picked.slice(0, 2), ['gemini-4-hydrogen', 'gemini-4-neon'])
+  assert.ok(picked.indexOf('gemini-3.5-flash') < picked.indexOf('gemini-4-argon'))
+  assert.ok(picked.indexOf('gemini-4-flash-lite') < picked.indexOf('gemini-4-argon'))
+  assert.equal(picked.length, 8)
+})
+
+test('when every model is busy, says so with the models tried', async () => {
+  const realFetch = globalThis.fetch
+  const realLog = console.error
+  console.error = () => {}
+  globalThis.fetch = (async (url: string) => {
+    if (url.includes('?pageSize')) return Response.json({ models: [m('gemini-4-hydrogen'), m('gemini-3.5-flash')] })
+    return Response.json({ error: { message: 'This model is currently experiencing high demand.' } }, { status: 503 })
+  }) as typeof fetch
+  process.env.GEMINI_API_KEY = 'k'
+  forgetModels()
+  try {
+    await assert.rejects(planWithGemini('sys', 'hola'), /saturados.*gemini-4-hydrogen, gemini-3\.5-flash/)
   } finally {
     globalThis.fetch = realFetch
     console.error = realLog

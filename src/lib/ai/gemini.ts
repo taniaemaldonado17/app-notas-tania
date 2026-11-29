@@ -54,6 +54,43 @@ export function forgetModels() {
   cachedModels = null
 }
 
+/** Total time for one answer, under the function's 300 s limit. */
+const BUDGET_MS = 200_000
+const MAX_MODELS = 8
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Google's explanation from an error body. */
+function googleMessage(detail: string): string {
+  let why = detail
+  try {
+    why = String((JSON.parse(detail) as { error?: { message?: string } }).error?.message ?? detail)
+  } catch {
+    // not JSON
+  }
+  return why.replace(/\s+/g, ' ').trim().slice(0, 200)
+}
+
+/**
+ * Which models to try, in order: the best two, then the best of each other
+ * kind (a "lite", the previous generation's flash…) so a busy generation
+ * doesn't take every try, then the rest. Exported for tests.
+ */
+export function pickCandidates(ranked: string[]): string[] {
+  const ids = [...new Set(ranked)]
+  const out = ids.slice(0, 2)
+  const kind = (id: string) => `${Math.floor(versionOf(id))}:${/lite/.test(id) ? 'lite' : /flash/.test(id) ? 'flash' : 'other'}`
+  const seen = new Set(out.map(kind))
+  for (const id of ids) {
+    if (!out.includes(id) && !seen.has(kind(id))) {
+      out.push(id)
+      seen.add(kind(id))
+    }
+  }
+  for (const id of ids) if (!out.includes(id)) out.push(id)
+  return out.slice(0, MAX_MODELS)
+}
+
 /** Asks Google which models this key can use (cached for 6 hours). */
 async function availableModels(key: string): Promise<string[]> {
   if (cachedModels && Date.now() - cachedModels.at < 6 * 3600_000) return cachedModels.ids
@@ -96,41 +133,59 @@ async function callGemini(system: string, contents: GeminiContent[]): Promise<st
       return new Response(JSON.stringify({ error: { message: 'sin conexión con Google' } }), { status: 599 })
     })
 
-  // GEMINI_MODEL first if set, then the automatic list. Move on to the next
-  // model when one doesn't exist (404), isn't in the free plan (quota
-  // "limit: 0"), rejects the request (400) or is overloaded (5xx).
-  const candidates = [...new Set([...(forced ? [forced] : []), ...(await availableModels(key))])].slice(0, 4)
-  let model = candidates[0]
-  let res!: Response
-  let detail = ''
+  // GEMINI_MODEL first if set, then a varied list of free models. A model
+  // that's busy (503) gets one more try after a short wait; then, or when
+  // it doesn't exist (404), has no free quota left (429) or rejects the
+  // request (400), the next model is tried. All within a time budget so the
+  // function doesn't time out.
+  const candidates = pickCandidates([...(forced ? [forced] : []), ...(await availableModels(key))])
+  const deadline = Date.now() + BUDGET_MS
+  const tried: { model: string; status: number; why: string }[] = []
+  let res: Response | null = null
   models: for (const m of candidates) {
-    model = m
-    for (const config of configs) {
-      res = await send(m, config)
-      if (res.ok) break models
-      detail = await res.text().catch(() => '')
-      console.error(`[gemini] ${m}`, res.status, detail.slice(0, 2000))
-      if (res.status === 400 && !/API key/i.test(detail)) continue
+    if (Date.now() > deadline) break
+    for (let busyRetries = 0; ; ) {
+      let last: Response | null = null
+      let detail = ''
+      for (const config of configs) {
+        last = await send(m, config)
+        if (last.ok) {
+          res = last
+          break models
+        }
+        detail = await last.text().catch(() => '')
+        console.error(`[gemini] ${m}`, last.status, detail.slice(0, 2000))
+        if (last.status === 400 && !/API key/i.test(detail)) continue
+        break
+      }
+      const status = last!.status
+      if (status === 401 || status === 403 || /API key/i.test(detail)) {
+        throw new GeminiError('La clave de Gemini (GEMINI_API_KEY) no es válida o no tiene permiso.', 503)
+      }
+      if (status >= 500 && status !== 599 && busyRetries < 1 && Date.now() + 3000 < deadline) {
+        busyRetries++
+        await sleep(2500)
+        continue
+      }
+      tried.push({ model: m, status, why: googleMessage(detail) })
       break
     }
-    const keyProblem = res.status === 401 || res.status === 403 || /API key/i.test(detail)
-    const quota = res.status === 429 && !/limit:\s*0\b/.test(detail)
-    if (keyProblem || quota) break
   }
 
-  if (!res.ok) {
-    if (res.status === 429) throw new GeminiError('Se llegó al límite gratis de Gemini por ahora. Probá de nuevo en un rato.', 429)
-    if (/API key/i.test(detail) || res.status === 401 || res.status === 403) throw new GeminiError('La clave de Gemini (GEMINI_API_KEY) no es válida o no tiene permiso.', 503)
-    if (res.status === 404) throw new GeminiError(`Gemini no reconoce el modelo "${model}".`, 503)
-    // Google's own explanation, so the problem can be told apart.
-    let why = ''
-    try {
-      why = String((JSON.parse(detail) as { error?: { message?: string } }).error?.message ?? '')
-    } catch {
-      why = detail
+  if (!res) {
+    console.error('[gemini] todos los modelos fallaron', tried)
+    const statuses = tried.map((t) => t.status)
+    if (statuses.length && statuses.every((s) => s === 429)) {
+      throw new GeminiError('Se llegó al límite gratis de Gemini por ahora. Probá de nuevo en un rato.', 429)
     }
-    why = why.replace(/\s+/g, ' ').trim().slice(0, 300)
-    throw new GeminiError(`Gemini no respondió (${model}, error ${res.status}${why ? `: ${why}` : ''}). Probá de nuevo.`, 502)
+    if (statuses.length && statuses.every((s) => s === 429 || s >= 500)) {
+      throw new GeminiError(`Los modelos gratis de Gemini están saturados ahora (probé ${tried.map((t) => t.model).join(', ')}). Probá de nuevo en unos minutos.`, 503)
+    }
+    const last = tried[tried.length - 1]
+    throw new GeminiError(
+      last ? `Gemini no respondió (${last.model}, error ${last.status}${last.why ? `: ${last.why}` : ''}). Probá de nuevo.` : 'Gemini no respondió. Probá de nuevo.',
+      502
+    )
   }
 
   const data = (await res.json()) as {
