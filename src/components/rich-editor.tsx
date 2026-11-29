@@ -33,6 +33,7 @@ import type { DocRef } from '@/lib/subpages'
 import { EditorPeopleContext } from '@/components/editor-people'
 import { UseAsLogoContext } from '@/components/doc-logo'
 import { BlockHandleMenu, blockTypeItems } from '@/components/block-handle-menu'
+import { sideDropBesideMedia } from '@/components/column-drop'
 
 export type MentionPerson = { id: string; name: string | null; email: string }
 
@@ -439,7 +440,7 @@ export default function RichEditor({ initialBlocks, onChange, onReady, people, p
     <EditorPeopleContext.Provider value={mentionable}>
     <UseAsLogoContext.Provider value={onUseAsLogo ?? null}>
     <DocRefContext.Provider value={docRef ?? null}>
-    <div onKeyDownCapture={onKeyDownCapture} className="contents">
+    <div onKeyDownCapture={onKeyDownCapture} onDragOverCapture={(e) => sideDropBesideMedia(e.nativeEvent)} onDropCapture={(e) => sideDropBesideMedia(e.nativeEvent)} className="contents">
     <BlockNoteView
       editor={editor}
       theme={resolvedTheme === 'light' ? 'light' : 'dark'}
