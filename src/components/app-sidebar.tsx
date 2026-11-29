@@ -518,6 +518,14 @@ function NewPageMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-72">
+        <DropdownMenuItem onClick={() => onCreate('ia')} className="cursor-pointer items-start gap-2 py-2">
+          <span className="text-base leading-5">✨</span>
+          <span>
+            <span className="block text-sm">Crear con IA</span>
+            <span className="block text-xs text-muted-foreground">Contale qué querés organizar y te arma la página</span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onCreate('board')} className="cursor-pointer items-start gap-2 py-2">
           <span className="text-base leading-5">📋</span>
           <span>

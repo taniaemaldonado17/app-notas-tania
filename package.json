@@ -13,9 +13,10 @@
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
     "test:presupuesto": "node --experimental-strip-types --no-warnings --test src/lib/presupuesto/presupuesto.test.ts src/lib/presupuesto/local.test.ts src/lib/presupuesto/formato-app.test.ts src/lib/certificacion/certificacion.test.ts",
-    "test:mcp": "node --experimental-strip-types --no-warnings --test src/lib/mcp/mcp.test.ts src/lib/block-edit.test.ts src/lib/mcp/structure.test.ts src/lib/list-glyphs.test.ts src/lib/word-paste.test.ts"
+    "test:mcp": "node --experimental-strip-types --no-warnings --test src/lib/mcp/mcp.test.ts src/lib/block-edit.test.ts src/lib/mcp/structure.test.ts src/lib/list-glyphs.test.ts src/lib/word-paste.test.ts src/lib/ai/page-plan.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@blocknote/core": "^0.57.0",
     "@blocknote/mantine": "^0.57.0",
     "@blocknote/react": "^0.57.0",
