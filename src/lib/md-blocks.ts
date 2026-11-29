@@ -300,6 +300,16 @@ function docMd(blocks: DocBlock[], indent: string): string[] {
   let prevList = false
   for (const b of blocks) {
     if (!b || typeof b !== 'object') continue
+    // Columns are only layout: their blocks go one after the other, not indented.
+    if (b.type === 'columnList' || b.type === 'column') {
+      const kids: DocBlock[] = Array.isArray(b.children) ? b.children : []
+      const sub = docMd(kids, indent)
+      if (lines.length && sub.length) lines.push('')
+      lines.push(...sub)
+      prevList = false
+      number = 0
+      continue
+    }
     const isList = LIST_TYPES.has(b.type)
     number = b.type === 'numberedListItem' ? number + 1 : 0
     // Blank line between blocks, except between items of the same list.
