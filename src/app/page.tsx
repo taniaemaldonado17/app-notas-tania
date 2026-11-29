@@ -11,6 +11,7 @@ import { Board } from '@/components/board'
 import { CardDetailPanel } from '@/components/card-detail-panel'
 import { AppSidebar } from '@/components/app-sidebar'
 import { AiPageBuilder } from '@/components/ai-page-builder'
+import { NotionImportDialog } from '@/components/notion-import-dialog'
 import { SearchDialog } from '@/components/search-dialog'
 import { ShareDialog } from '@/components/share-dialog'
 import { DatabasesWorkspace } from '@/components/db/databases-workspace'
@@ -65,6 +66,7 @@ function AppShell() {
   const [pages, setPages] = useState<PageSummary[] | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
   const [aiBuilderOpen, setAiBuilderOpen] = useState(false)
+  const [notionOpen, setNotionOpen] = useState(false)
   const [pageId, setPageId] = useState<string | null>(null)
   const currentKind = pages?.find((p) => p.id === pageId)?.kind
   // The Kanban hook only loads Kanban pages; database pages have their own.
@@ -292,6 +294,10 @@ function AppShell() {
       setAiBuilderOpen(true)
       return
     }
+    if (type === 'notion') {
+      setNotionOpen(true)
+      return
+    }
     try {
       const created = await api.createPage(
         type === 'board'
@@ -409,6 +415,7 @@ function AppShell() {
         onLeavePage={handleLeavePage}
       />
       <AiPageBuilder open={aiBuilderOpen} onOpenChange={setAiBuilderOpen} onCreated={handleCreatedByAI} />
+      <NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onCreated={handleCreatedByAI} />
       <SearchDialog
         pages={pages ?? []}
         onSelectPage={selectPage}

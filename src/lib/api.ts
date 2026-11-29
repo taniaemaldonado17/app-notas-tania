@@ -13,6 +13,7 @@ import type {
 } from '@/lib/types'
 import type { PagePlan } from '@/lib/ai/page-plan-schema'
 import type { DatabaseDef, DbRow, PageLayout, PropertyDef, RowValue, ViewDef } from '@/lib/db-types'
+import type { NotionDoc } from '@/lib/notion-import'
 
 const API_BASE = '/api'
 
@@ -112,6 +113,23 @@ export async function createPageFromPlan(plan: PagePlan): Promise<{ page: PageSu
     method: 'POST',
     body: JSON.stringify({ plan }),
   })
+}
+
+/** "Importar de Notion", step 1: the board and its columns (see /api/import/notion). */
+export async function importNotionBoard(payload: {
+  title: string
+  icon?: string
+  columns: { title: string; accentColor: string | null }[]
+}): Promise<{ page: PageSummary; columnIds: string[] }> {
+  return jsonFetch(`${API_BASE}/import/notion`, { method: 'POST', body: JSON.stringify({ step: 'page', ...payload }) })
+}
+
+/** "Importar de Notion", step 2 (in batches): cards with their content and inner pages. */
+export async function importNotionCards(
+  pageId: string,
+  cards: ({ columnId: string } & NotionDoc)[]
+): Promise<void> {
+  await jsonFetch(`${API_BASE}/import/notion`, { method: 'POST', body: JSON.stringify({ step: 'cards', pageId, cards }) })
 }
 
 export async function deletePage(pageId: string): Promise<void> {
