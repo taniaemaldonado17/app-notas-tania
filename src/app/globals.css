@@ -1091,3 +1091,10 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; user-selec
 /* Free text blocks on a databases page: tighter gutter so the text lines up
    with the headings and side-by-side columns don't overlap. */
 .dashboard-text .rich-editor .bn-editor { padding-inline: 28px 0; }
+
+/* Columns (/2 columnas…): side by side, one under the other on a phone, as in Notion. */
+@media (max-width: 640px) {
+  .bn-block-column-list {
+    flex-direction: column;
+  }
+}

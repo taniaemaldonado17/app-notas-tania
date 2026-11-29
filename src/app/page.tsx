@@ -10,6 +10,7 @@ import { TopBar, CoverBanner } from '@/components/top-bar'
 import { Board } from '@/components/board'
 import { CardDetailPanel } from '@/components/card-detail-panel'
 import { AppSidebar } from '@/components/app-sidebar'
+import { AiPageBuilder } from '@/components/ai-page-builder'
 import { SearchDialog } from '@/components/search-dialog'
 import { ShareDialog } from '@/components/share-dialog'
 import { DatabasesWorkspace } from '@/components/db/databases-workspace'
@@ -63,6 +64,7 @@ function AppShell() {
   const { data: session } = useSession()
   const [pages, setPages] = useState<PageSummary[] | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [aiBuilderOpen, setAiBuilderOpen] = useState(false)
   const [pageId, setPageId] = useState<string | null>(null)
   const currentKind = pages?.find((p) => p.id === pageId)?.kind
   // The Kanban hook only loads Kanban pages; database pages have their own.
@@ -280,7 +282,16 @@ function AppShell() {
     [pageId, workspace]
   )
 
+  function handleCreatedByAI(created: PageSummary) {
+    setPages((ps) => [...(ps ?? []), created])
+    selectPage(created.id)
+  }
+
   async function handleCreatePage(type: NewPageType = 'board') {
+    if (type === 'ia') {
+      setAiBuilderOpen(true)
+      return
+    }
     try {
       const created = await api.createPage(
         type === 'board'
@@ -397,6 +408,7 @@ function AppShell() {
         onDuplicatePage={handleDuplicatePage}
         onLeavePage={handleLeavePage}
       />
+      <AiPageBuilder open={aiBuilderOpen} onOpenChange={setAiBuilderOpen} onCreated={handleCreatedByAI} />
       <SearchDialog
         pages={pages ?? []}
         onSelectPage={selectPage}

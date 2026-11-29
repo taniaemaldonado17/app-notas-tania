@@ -16,8 +16,9 @@ import {
   useCreateBlockNote,
 } from '@blocknote/react'
 import { BlockNoteView } from '@blocknote/mantine'
+import { insertColumnList, locales as columnLocales, multiColumnDropCursor } from '@blocknote/xl-multi-column'
 import '@blocknote/mantine/style.css'
-import { CalendarRange, Code2, FileText, FileUp, GalleryHorizontal, Lightbulb, Sheet } from 'lucide-react'
+import { CalendarRange, Code2, Columns2, Columns3, Columns4, FileText, FileUp, GalleryHorizontal, Lightbulb, Sheet } from 'lucide-react'
 import { toast } from 'sonner'
 import { decodeText, parseTable } from '@/lib/db-import'
 import { importDocumentWithToast } from '@/lib/import-doc'
@@ -42,6 +43,7 @@ type Editor = BlockNoteEditor<typeof schema.blockSchema, typeof schema.inlineCon
 // Spanish UI, with the toggle block named as in Notion ("Lista desplegable").
 const dictionary = {
   ...es,
+  multi_column: columnLocales.es,
   slash_menu: {
     ...es.slash_menu,
     toggle_list: {
@@ -293,6 +295,24 @@ function slashItems(editor: Editor, docRef?: DocRef, root: string | null = null)
   }
   const q = items.findIndex((i) => (i as { key?: string }).key === 'quote')
   items.splice(q >= 0 ? q + 1 : items.length, 0, callout)
+  // Columns: any blocks side by side (like Notion). Also by dragging a block
+  // to the left or right edge of another one.
+  const columnItem = (n: 2 | 3 | 4, title: string, Icon: typeof Columns2) => ({
+    title,
+    subtext: n === 2 ? 'Bloques uno al lado del otro: textos, listas, tareas, imágenes…' : `${n} columnas lado a lado, cada una con el contenido que quieras`,
+    aliases: ['columnas', 'columna', 'lado a lado', 'dividir', 'fila', 'semana', 'columns', `${n} columnas`],
+    group: es.slash_menu.paragraph.group,
+    icon: <Icon size={18} />,
+    onItemClick: () => insertColumnList(editor as never, n),
+  })
+  const pg = items.findIndex((i) => (i as { key?: string }).key === 'paragraph')
+  items.splice(
+    pg >= 0 ? pg + 1 : 0,
+    0,
+    columnItem(2, '2 columnas', Columns2),
+    columnItem(3, '3 columnas', Columns3),
+    columnItem(4, '4 columnas', Columns4)
+  )
   const csvTable = {
     title: 'Tabla desde CSV',
     subtext: 'Subí un archivo CSV (de Excel o Notion) y se arma una tabla',
@@ -367,6 +387,7 @@ export default function RichEditor({ initialBlocks, onChange, onReady, people, p
     dictionary,
     initialContent: initialBlocks.length > 0 ? (initialBlocks as any) : undefined,
     pasteHandler: pasteWithLists as never,
+    dropCursor: multiColumnDropCursor,
     uploadFile: async (file: File) => {
       try {
         const result = await uploadFile(file)

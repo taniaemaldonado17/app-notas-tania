@@ -76,6 +76,10 @@ Poné en `ADMIN_EMAILS` los emails de las cuentas administradoras, separados por
 
 El resto de las cuentas usa normalmente lo que se les compartió, pero no puede pasárselo a nadie más. Los enlaces de invitación y los enlaces públicos creados por alguien que no es administradora dejan de funcionar. Si `ADMIN_EMAILS` está vacía, la única administradora es la primera cuenta que se creó.
 
+### Asistente «Crear con IA»
+
+En el menú de página nueva, «Crear con IA» pregunta qué querés organizar y arma la página desde cero (bases de datos, vistas, botones, indicadores y ejemplos) con Claude. Necesita `ANTHROPIC_API_KEY`: creá una clave en [platform.claude.com](https://platform.claude.com) → API Keys y agregala en `.env` (en Vercel: Settings › Environment Variables, y después Redeploy). Cada pedido (armar o cambiar una página) cuesta aproximadamente entre 10 y 30 centavos de dólar de la cuenta de la API.
+
 ### 5. Levantar el servidor de desarrollo
 
 ```bash
