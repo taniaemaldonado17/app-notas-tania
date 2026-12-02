@@ -17,7 +17,7 @@
  * Sin imports de la app a propósito: se testea con `node --test`.
  */
 import ExcelJS from 'exceljs'
-import { FACTORES_MEDICION, TIPOS_INSUMO, type FactorMedicion, type TipoInsumo } from './calculo.ts'
+import { FACTORES_MEDICION, TIPOS_INSUMO, type Equipo, type FactorMedicion, type TipoInsumo, type Transporte } from './calculo.ts'
 
 export class FormatoInvalido extends Error {}
 
@@ -43,7 +43,9 @@ export type PlanillaPresupuesto = {
   gastosGenerales?: number
   beneficio?: number
   impuestos?: number
-  insumos: { codigo: string; descripcion: string; unidad: string; tipo: TipoInsumo; precioBase: number; fuente: string }[]
+  /** Transport to the site; only the app's own JSON format has it. */
+  transporte?: Transporte | null
+  insumos: { codigo: string; descripcion: string; unidad: string; tipo: TipoInsumo; precioBase: number; fuente: string; equipo?: Equipo | null }[]
   rubros: { numero: number; descripcion: string; items: ItemPlanilla[] }[]
 }
 

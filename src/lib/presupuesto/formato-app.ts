@@ -3,15 +3,16 @@
  * `{ formato: "computo-presupuesto", version, proyecto }` ↔ este sistema.
  *
  *   proyecto = {
- *     meta:  { nombre, tc, cargas, coef, gg, ben, imp, rubros: [{ id, n }] },   // rubros en orden
- *     ins:   [{ c, d, u, t, p, f }],
+ *     meta:  { nombre, tc, cargas, coef, gg, ben, imp, rubros: [{ id, n }], tr },   // rubros en orden; tr = transporte
+ *     ins:   [{ c, d, u, t, p, f, eq }],                                          // eq = costo horario del equipo
  *     items: [{ id, r, o, d, u, obs, apu: [{ c, q }], med: [{ s, d, n, l, a, h, k }] }]
  *   }
  *
  * Los códigos de ítem no se guardan allá: salen del orden ("<n° de rubro>.<orden con 2 dígitos>").
  * Sin imports de la app a propósito: se testea con `node --test`.
  */
-import { TIPOS_INSUMO, type TipoInsumo } from './calculo.ts'
+import { calcularTransporte, TIPOS_INSUMO, type Equipo, type TipoInsumo, type Transporte } from './calculo.ts'
+import { equipoSchema, transporteSchema } from './esquemas.ts'
 import { FormatoInvalido, type PlanillaPresupuesto } from './importar.ts'
 import type { Snapshot } from './local.ts'
 
@@ -29,8 +30,9 @@ export type ProyectoApp = {
     ben?: Num
     imp?: Num
     rubros?: { id: string; n?: string }[]
+    tr?: Transporte | null
   }
-  ins?: { c: string; d?: string; u?: string; t?: string; p?: Num; f?: string }[]
+  ins?: { c: string; d?: string; u?: string; t?: string; p?: Num; f?: string; eq?: Equipo }[]
   items?: {
     id?: string
     r?: string
@@ -50,6 +52,9 @@ const num = (v: Num): number => {
 const opcional = (v: Num): number | null => (v === null || v === undefined || v === '' ? null : num(v))
 const texto = (v: unknown) => (v == null ? '' : String(v).trim())
 const dos = (n: number) => String(n).padStart(2, '0')
+/** Transport or equipment JSON from a file: kept when valid, dropped otherwise (the rest still imports). */
+const transporteValido = (v: unknown): Transporte | null => (v ? (transporteSchema.safeParse(v).data ?? null) : null)
+const equipoValido = (v: unknown): Equipo | null => (v ? (equipoSchema.safeParse(v).data ?? null) : null)
 
 /** The backup JSON, or the bare project. Throws FormatoInvalido if it isn't one. */
 export function leerJsonApp(data: unknown, nombreArchivo: string): PlanillaPresupuesto {
@@ -90,16 +95,23 @@ export function proyectoAPlanilla(p: ProyectoApp, nombreArchivo = 'Proyecto impo
     gastosGenerales: num(meta.gg),
     beneficio: num(meta.ben),
     impuestos: num(meta.imp),
+    transporte: transporteValido(meta.tr),
     insumos: (p.ins ?? [])
       .filter((i, k, todos) => texto(i.c) && todos.findIndex((x) => x.c === i.c) === k)
-      .map((i) => ({
-        codigo: texto(i.c),
-        descripcion: texto(i.d) || texto(i.c),
-        unidad: texto(i.u),
-        tipo: (TIPOS_INSUMO as readonly string[]).includes(String(i.t)) ? (i.t as TipoInsumo) : 'MAT',
-        precioBase: num(i.p),
-        fuente: texto(i.f),
-      })),
+      .map((i) => {
+        const tipo: TipoInsumo = (TIPOS_INSUMO as readonly string[]).includes(String(i.t)) ? (i.t as TipoInsumo) : 'MAT'
+        const equipo = tipo === 'EQ' ? equipoValido(i.eq) : null
+        return {
+          codigo: texto(i.c),
+          descripcion: texto(i.d) || texto(i.c),
+          unidad: texto(i.u),
+          tipo,
+          // With a computed hourly cost, the app keeps the hand-typed price in eq.pManual (here, the base price).
+          precioBase: equipo && equipo.pManual !== null && equipo.pManual !== undefined ? num(equipo.pManual) : num(i.p),
+          fuente: texto(i.f),
+          equipo,
+        }
+      }),
     rubros: rubrosApp.map((r, k) => ({
       numero: k + 1,
       descripcion: texto(r.n) || `Rubro ${k + 1}`,
@@ -158,6 +170,7 @@ export function snapshotAProyecto(s: Snapshot): ProyectoApp & { id: string } {
           }),
       }))
   )
+  const { precios } = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
   return {
     id: s.info.id,
     meta: {
@@ -170,10 +183,17 @@ export function snapshotAProyecto(s: Snapshot): ProyectoApp & { id: string } {
       ben: s.info.beneficio,
       imp: s.info.impuestos,
       rubros: rubros.map((r) => ({ id: r.id, n: r.descripcion })),
+      ...(s.info.transporte ? { tr: s.info.transporte } : {}),
     },
     ins: [...s.insumos]
       .sort((a, b) => a.position - b.position)
-      .map((i) => ({ c: i.codigo, d: i.descripcion, u: i.unidad ?? '', t: i.tipo, p: i.precioBase, f: i.fuente ?? '' })),
+      .map((i) => {
+        const fila = { c: i.codigo, d: i.descripcion, u: i.unidad ?? '', t: i.tipo, p: i.precioBase, f: i.fuente ?? '' }
+        const hora = precios.get(i.id)?.equipo
+        if (i.tipo !== 'EQ' || !i.equipo || hora === null || hora === undefined) return fila
+        // As the app keeps it: p = computed hourly cost, eq.pManual = the hand-typed price.
+        return { ...fila, p: Math.round(hora * 100) / 100, eq: { ...i.equipo, pManual: i.precioBase } }
+      }),
     items,
   }
 }

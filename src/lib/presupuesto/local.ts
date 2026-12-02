@@ -6,7 +6,17 @@
  * Puro a propósito (sin base de datos ni red): lo usa el navegador y se
  * testea con `node --test`.
  */
-import { calcular, parcialMedicion, precioCalculo, TIPOS_INSUMO, type TipoInsumo } from './calculo.ts'
+import {
+  calcular,
+  calcularTransporte,
+  parcialMedicion,
+  quitarDeTransporte,
+  renombrarEnEquipo,
+  renombrarEnTransporte,
+  TIPOS_INSUMO,
+  type Equipo,
+  type TipoInsumo,
+} from './calculo.ts'
 import type { Operacion } from './editar.ts'
 import type { InsumoFila, ItemDetalle, PresupuestoDetalle, PresupuestoInfo } from './types.ts'
 
@@ -18,6 +28,8 @@ export type SnapInsumo = {
   tipo: TipoInsumo
   precioBase: number
   fuente: string | null
+  /** Computed hourly cost config (EQ). Missing in copies saved before it existed. */
+  equipo?: Equipo | null
   position: number
 }
 export type SnapRubro = { id: string; numero: number; descripcion: string; position: number }
@@ -117,6 +129,9 @@ export function aplicarLocal(s: Snapshot, op: Operacion): Snapshot {
     case 'parametros':
       n.info = { ...s.info, ...op.data }
       break
+    case 'transporte':
+      n.info = { ...s.info, transporte: op.data }
+      break
 
     case 'insumo.crear':
       if (s.insumos.some((i) => i.codigo === op.data.codigo)) {
@@ -141,7 +156,20 @@ export function aplicarLocal(s: Snapshot, op: Operacion): Snapshot {
       if (op.data.codigo && s.insumos.some((i) => i.codigo === op.data.codigo && i.id !== op.id)) {
         throw new ErrorLocal(`Ya existe un insumo con el código «${op.data.codigo}».`)
       }
-      n.insumos = s.insumos.map((i) => (i.id === op.id ? { ...i, ...op.data } : i))
+      {
+        const viejo = s.insumos.find((i) => i.id === op.id)!.codigo
+        const nuevo = op.data.codigo
+        n.insumos = s.insumos.map((i) => (i.id === op.id ? { ...i, ...op.data } : i))
+        if (nuevo && nuevo !== viejo) {
+          // Transport and equipment refer to insumos by code.
+          const tr = renombrarEnTransporte(s.info.transporte, viejo, nuevo)
+          if (tr) n.info = { ...s.info, transporte: tr }
+          n.insumos = n.insumos.map((i) => {
+            const eq = renombrarEnEquipo(i.equipo, viejo, nuevo)
+            return eq ? { ...i, equipo: eq } : i
+          })
+        }
+      }
       break
     case 'insumo.eliminar': {
       const usos = s.apu.filter((a) => a.insumoId === op.id)
@@ -151,7 +179,10 @@ export function aplicarLocal(s: Snapshot, op: Operacion): Snapshot {
           `Este insumo se usa en ${codigos.length === 1 ? 'el ítem' : 'los ítems'} ${codigos.slice(0, 8).join(', ')}${codigos.length > 8 ? '…' : ''}. Quitalo de esos análisis antes de eliminarlo.`
         )
       }
+      const borrado = s.insumos.find((i) => i.id === op.id)
       n.insumos = s.insumos.filter((i) => i.id !== op.id)
+      const tr = borrado ? quitarDeTransporte(s.info.transporte, borrado.codigo) : null
+      if (tr) n.info = { ...s.info, transporte: tr }
       break
     }
 
@@ -353,7 +384,23 @@ export function verificar(s: Snapshot): Chequeo[] {
   for (const l of s.apu) usados.set(l.insumoId, (usados.get(l.insumoId) ?? new Set()).add(l.itemId))
   for (const i of s.insumos) {
     const n = usados.get(i.id)?.size ?? 0
-    if (n && !i.precioBase) out.push({ nivel: 'aviso', texto: `El insumo ${i.codigo} (${i.descripcion}) tiene precio 0 y se usa en ${n} ítem${n > 1 ? 's' : ''}.` })
+    if (n && !i.precioBase && !(i.tipo === 'EQ' && i.equipo)) out.push({ nivel: 'aviso', texto: `El insumo ${i.codigo} (${i.descripcion}) tiene precio 0 y se usa en ${n} ítem${n > 1 ? 's' : ''}.` })
+  }
+  const T = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
+  for (const d of T.links) {
+    if (d.errores.length) out.push({ nivel: 'aviso', texto: `Transporte de ${d.link.c || '(insumo sin elegir)'}: ${d.errores.join('; ')}.` })
+  }
+  const porId = new Map(s.insumos.map((i) => [i.id, i]))
+  for (const [id, e] of Object.entries(T.equipos)) {
+    if (!e.valor) out.push({ nivel: 'aviso', texto: `El equipo ${porId.get(id)?.codigo ?? ''} tiene costo horario calculado pero sin valor (USD) o con tipo de cambio 0.` })
+  }
+  if (Object.keys(T.equipos).length && !T.config.gasoil) {
+    out.push({ nivel: 'aviso', texto: 'Costo horario de equipos: falta el precio del litro de gasoil (pestaña Transporte).' })
+  }
+  if (T.links.length) {
+    if (!T.config.gasoil) out.push({ nivel: 'aviso', texto: 'Transporte: falta el precio del litro de gasoil.' })
+    if (!T.config.aceite) out.push({ nivel: 'aviso', texto: 'Transporte: falta el precio del litro de aceite.' })
+    if (!s.info.tipoCambio) out.push({ nivel: 'aviso', texto: 'Transporte: el tipo de cambio es 0, así que el valor de los vehículos (en USD) da 0.' })
   }
   const codigosItem = new Map<string, number>()
   for (const i of s.items) codigosItem.set(i.codigo, (codigosItem.get(i.codigo) ?? 0) + 1)
@@ -375,6 +422,7 @@ export function derivarItem(s: Snapshot, itemId: string): ItemDetalle | null {
   if (!item) return null
   const rubro = s.rubros.find((r) => r.id === item.rubroId)
   const insumos = new Map(s.insumos.map((i) => [i.id, i]))
+  const { precios } = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
   const porPos = <T extends { position: number }>(a: T, b: T) => a.position - b.position
 
   const apu = s.apu
@@ -382,7 +430,7 @@ export function derivarItem(s: Snapshot, itemId: string): ItemDetalle | null {
     .sort(porPos)
     .map((l) => {
       const ins = insumos.get(l.insumoId)!
-      const precio = precioCalculo(ins.tipo, ins.precioBase, s.info.cargasSociales, s.info.coefAjuste)
+      const precio = precios.get(ins.id)?.precio ?? 0
       return {
         id: l.id, cantidad: l.cantidad, insumoId: l.insumoId, codigo: ins.codigo, descripcion: ins.descripcion,
         unidad: ins.unidad, tipo: ins.tipo, precioBase: ins.precioBase, precioCalculo: precio, parcial: l.cantidad * precio,
@@ -415,11 +463,15 @@ export function derivarItem(s: Snapshot, itemId: string): ItemDetalle | null {
 }
 
 export function derivarInsumos(s: Snapshot): InsumoFila[] {
+  const { precios } = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
   return [...s.insumos]
     .sort((a, b) => a.position - b.position)
     .map(({ position: _position, ...ins }) => ({
       ...ins,
-      precioCalculo: precioCalculo(ins.tipo, ins.precioBase, s.info.cargasSociales, s.info.coefAjuste),
+      equipo: ins.equipo ?? null,
+      costoEquipo: precios.get(ins.id)?.equipo ?? null,
+      transporte: precios.get(ins.id)?.transporte ?? 0,
+      precioCalculo: precios.get(ins.id)?.precio ?? 0,
       usos: new Set(s.apu.filter((a) => a.insumoId === ins.id).map((a) => a.itemId)).size,
     }))
 }

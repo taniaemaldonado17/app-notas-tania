@@ -18,17 +18,19 @@ import type { PresupuestoDetalle, PresupuestoInfo } from '@/lib/presupuesto/type
 import { cn } from '@/lib/utils'
 import { CampoNumero, CampoTexto, Kpi, num, td, th, useEditar } from './campos'
 import { InsumosTab } from './insumos-tab'
+import { TransporteTab } from './transporte-tab'
 import { CertificacionTab } from '@/components/certificacion/certificacion-tab'
 import { ItemDialog } from './item-dialog'
 import { AnalisisTab, ComputoTab, ResumenTab, VerificacionTab } from './vistas-cyp'
 import { useWorkspace } from '@/lib/workspace-store'
 
-type Tab = 'resumen' | 'presupuesto' | 'analisis' | 'insumos' | 'computo' | 'verificacion' | 'certificacion'
+type Tab = 'resumen' | 'presupuesto' | 'analisis' | 'insumos' | 'transporte' | 'computo' | 'verificacion' | 'certificacion'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'resumen', label: 'Resumen' },
   { id: 'presupuesto', label: 'Presupuesto' },
   { id: 'analisis', label: 'Análisis de precios' },
   { id: 'insumos', label: 'Insumos' },
+  { id: 'transporte', label: 'Transporte' },
   { id: 'computo', label: 'Cómputo métrico' },
   { id: 'verificacion', label: 'Verificación' },
   { id: 'certificacion', label: 'Certificación' },
@@ -191,7 +193,9 @@ function Pantalla({ id, onClose, onChanged }: { id: string; onClose: () => void;
         ) : tab === 'verificacion' ? (
           <VerificacionTab onOpenItem={setItemId} />
         ) : tab === 'insumos' ? (
-          <InsumosTab cargas={data.info.cargasSociales} coef={data.info.coefAjuste} />
+          <InsumosTab cargas={data.info.cargasSociales} coef={data.info.coefAjuste} onIrATransporte={() => setTab('transporte')} />
+        ) : tab === 'transporte' ? (
+          <TransporteTab onEditParams={() => setParamsOpen(true)} />
         ) : (
           <CertificacionTab presupuestoId={id} onChanged={onChanged} />
         )}

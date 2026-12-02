@@ -1,5 +1,5 @@
 /** Shapes the presupuesto API returns (dates as ISO strings). */
-import type { PresupuestoCalc, TipoInsumo } from './calculo'
+import type { Equipo, PresupuestoCalc, TipoInsumo, Transporte } from './calculo'
 
 export type PresupuestoResumen = {
   id: string
@@ -26,6 +26,8 @@ export type PresupuestoInfo = {
   gastosGenerales: number
   beneficio: number
   impuestos: number
+  /** Transport to the site (null or missing = not set up; missing in copies saved before it existed). */
+  transporte?: Transporte | null
   totalCache: number
   createdAt: string
   updatedAt: string
@@ -84,6 +86,12 @@ export type InsumoFila = {
   tipo: TipoInsumo
   precioBase: number
   precioCalculo: number
+  /** Computed hourly cost config (EQ), or null. */
+  equipo: Equipo | null
+  /** Computed hourly cost, when `equipo` is set. */
+  costoEquipo: number | null
+  /** Transport, stockpiling and loss surcharge included in precioCalculo. */
+  transporte: number
   fuente: string | null
   usos: number
 }
