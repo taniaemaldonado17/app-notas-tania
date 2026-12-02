@@ -9,7 +9,16 @@ import type { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { accessiblePageWhere } from '@/lib/auth-helpers'
 import { newId, type PropertyDef } from '@/lib/db-types'
-import { calcular, precioCalculo, parcialMedicion, TIPOS_INSUMO, type PresupuestoCalc } from './calculo'
+import {
+  calcular,
+  calcularTransporte,
+  parcialMedicion,
+  TIPOS_INSUMO,
+  type Equipo,
+  type InsumoIn,
+  type PresupuestoCalc,
+  type Transporte,
+} from './calculo'
 import type { PlanillaPresupuesto } from './importar'
 import type { Snapshot } from './local'
 import { proyectoAPlanilla, snapshotAProyecto } from './formato-app'
@@ -58,12 +67,22 @@ export const presupuestoSelect = {
   gastosGenerales: true,
   beneficio: true,
   impuestos: true,
+  transporte: true,
   totalCache: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PresupuestoSelect
 
-export type PresupuestoInfo = Prisma.PresupuestoGetPayload<{ select: typeof presupuestoSelect }>
+type InfoDb = Prisma.PresupuestoGetPayload<{ select: typeof presupuestoSelect }>
+export type PresupuestoInfo = Omit<InfoDb, 'transporte'> & { transporte: Transporte | null }
+
+/** Reads the budget's row with its JSON columns typed. */
+async function leerInfo(presupuestoId: string): Promise<PresupuestoInfo | null> {
+  const info = await db.presupuesto.findUnique({ where: { id: presupuestoId }, select: presupuestoSelect })
+  return info ? { ...info, transporte: (info.transporte as Transporte | null) ?? null } : null
+}
+const equipoDe = (v: Prisma.JsonValue | null): Equipo | null => (v as Equipo | null) ?? null
+const jsonONulo = (v: unknown) => (v ? (v as Prisma.InputJsonValue) : undefined)
 
 /* ------------------------------------------------------------------ */
 /* Guardado                                                             */
@@ -82,6 +101,7 @@ export async function guardarPlanilla(
     return {
       id: insumoId, presupuestoId, codigo: ins.codigo, descripcion: ins.descripcion,
       unidad: ins.unidad || null, tipo: ins.tipo, precioBase: ins.precioBase, fuente: ins.fuente || null, position,
+      equipo: ins.tipo === 'EQ' ? jsonONulo(ins.equipo) : undefined,
     }
   })
 
@@ -121,6 +141,7 @@ export async function guardarPlanilla(
         cargasSociales: planilla.cargasSociales, coefAjuste: planilla.coefAjuste,
         superficieCubierta: planilla.superficieCubierta, superficiePredio: planilla.superficiePredio,
         gastosGenerales: planilla.gastosGenerales ?? 0, beneficio: planilla.beneficio ?? 0, impuestos: planilla.impuestos ?? 0,
+        transporte: jsonONulo(planilla.transporte),
       },
     }),
     db.presInsumo.createMany({ data: insumos }),
@@ -138,10 +159,14 @@ export async function guardarPlanilla(
 /* ------------------------------------------------------------------ */
 
 export async function calcularPresupuesto(presupuestoId: string): Promise<{ info: PresupuestoInfo; calc: PresupuestoCalc } | null> {
-  const info = await db.presupuesto.findUnique({ where: { id: presupuestoId }, select: presupuestoSelect })
+  const info = await leerInfo(presupuestoId)
   if (!info) return null
-  const [insumos, rubros, items, apu, mediciones] = await Promise.all([
-    db.presInsumo.findMany({ where: { presupuestoId }, select: { id: true, tipo: true, precioBase: true } }),
+  const [insumosDb, rubros, items, apu, mediciones] = await Promise.all([
+    db.presInsumo.findMany({
+      where: { presupuestoId },
+      orderBy: { position: 'asc' },
+      select: { id: true, codigo: true, tipo: true, precioBase: true, equipo: true },
+    }),
     db.presRubro.findMany({ where: { presupuestoId }, select: { id: true, numero: true, descripcion: true, position: true } }),
     db.presItem.findMany({
       where: { presupuestoId },
@@ -153,6 +178,7 @@ export async function calcularPresupuesto(presupuestoId: string): Promise<{ info
       select: { itemId: true, cant: true, largo: true, ancho: true, alto: true, coef: true },
     }),
   ])
+  const insumos: InsumoIn[] = insumosDb.map((i) => ({ ...i, equipo: equipoDe(i.equipo) }))
   return { info, calc: calcular(info, insumos, rubros, items, apu, mediciones) }
 }
 
@@ -212,8 +238,8 @@ export async function eliminarPresupuesto(presupuestoId: string) {
 /* ------------------------------------------------------------------ */
 
 export async function detalleItem(presupuestoId: string, itemId: string) {
-  const [info, item] = await Promise.all([
-    db.presupuesto.findUnique({ where: { id: presupuestoId }, select: { cargasSociales: true, coefAjuste: true } }),
+  const [s, item] = await Promise.all([
+    cargarSnapshot(presupuestoId),
     db.presItem.findFirst({
       where: { id: itemId, presupuestoId },
       include: {
@@ -223,9 +249,10 @@ export async function detalleItem(presupuestoId: string, itemId: string) {
       },
     }),
   ])
-  if (!info || !item) return null
+  if (!s || !item) return null
+  const { precios } = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
   const apu = item.apu.map((l) => {
-    const precio = precioCalculo(l.insumo.tipo, l.insumo.precioBase, info.cargasSociales, info.coefAjuste)
+    const precio = precios.get(l.insumoId)?.precio ?? 0
     return {
       id: l.id, cantidad: l.cantidad, insumoId: l.insumoId, codigo: l.insumo.codigo, descripcion: l.insumo.descripcion,
       unidad: l.insumo.unidad, tipo: l.insumo.tipo, precioBase: l.insumo.precioBase, precioCalculo: precio, parcial: l.cantidad * precio,
@@ -255,31 +282,35 @@ export async function detalleItem(presupuestoId: string, itemId: string) {
 }
 
 export async function listarInsumos(presupuestoId: string) {
-  const [info, insumos] = await Promise.all([
-    db.presupuesto.findUnique({ where: { id: presupuestoId }, select: { cargasSociales: true, coefAjuste: true } }),
+  const [s, insumos] = await Promise.all([
+    cargarSnapshot(presupuestoId),
     db.presInsumo.findMany({
       where: { presupuestoId },
       orderBy: { position: 'asc' },
       include: { apu: { select: { itemId: true } } },
     }),
   ])
-  if (!info) return []
+  if (!s) return []
+  const { precios } = calcularTransporte(s.info, s.insumos, s.apu, s.mediciones)
   return insumos.map(({ apu, ...ins }) => ({
     ...ins,
-    precioCalculo: precioCalculo(ins.tipo, ins.precioBase, info.cargasSociales, info.coefAjuste),
+    equipo: equipoDe(ins.equipo),
+    costoEquipo: precios.get(ins.id)?.equipo ?? null,
+    transporte: precios.get(ins.id)?.transporte ?? 0,
+    precioCalculo: precios.get(ins.id)?.precio ?? 0,
     usos: new Set(apu.map((a) => a.itemId)).size,
   }))
 }
 
 /** Whole budget as stored, for working on it offline (see lib/presupuesto/local.ts). */
 export async function cargarSnapshot(presupuestoId: string): Promise<Snapshot | null> {
-  const info = await db.presupuesto.findUnique({ where: { id: presupuestoId }, select: presupuestoSelect })
+  const info = await leerInfo(presupuestoId)
   if (!info) return null
   const [insumos, rubros, items, apu, mediciones] = await Promise.all([
     db.presInsumo.findMany({
       where: { presupuestoId },
       orderBy: { position: 'asc' },
-      select: { id: true, codigo: true, descripcion: true, unidad: true, tipo: true, precioBase: true, fuente: true, position: true },
+      select: { id: true, codigo: true, descripcion: true, unidad: true, tipo: true, precioBase: true, fuente: true, equipo: true, position: true },
     }),
     db.presRubro.findMany({ where: { presupuestoId }, select: { id: true, numero: true, descripcion: true, position: true } }),
     db.presItem.findMany({
@@ -298,7 +329,7 @@ export async function cargarSnapshot(presupuestoId: string): Promise<Snapshot | 
   ])
   return {
     info: { ...info, createdAt: info.createdAt.toISOString(), updatedAt: info.updatedAt.toISOString() },
-    insumos: insumos.map((i) => ({ ...i, tipo: i.tipo as Snapshot['insumos'][number]['tipo'] })),
+    insumos: insumos.map((i) => ({ ...i, tipo: i.tipo as Snapshot['insumos'][number]['tipo'], equipo: equipoDe(i.equipo) })),
     rubros,
     items,
     apu,

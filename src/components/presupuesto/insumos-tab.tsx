@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Loader2, Plus, Search, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,13 +14,16 @@ import type { InsumoFila } from '@/lib/presupuesto/types'
 import { cn } from '@/lib/utils'
 import { CampoNumero, CampoTexto, num, td, tdEdit, th, TipoBadge, useEditar } from './campos'
 import { usePresupuesto } from './presupuesto-context'
+import { EquipoPanel } from './equipo-panel'
 
-export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
+export function InsumosTab({ cargas, coef, onIrATransporte }: { cargas: number; coef: number; onIrATransporte: () => void }) {
   const { vista } = usePresupuesto()
   const insumos = useMemo<InsumoFila[] | null>(() => (vista ? derivarInsumos(vista) : null), [vista])
   const [q, setQ] = useState('')
   const [tipo, setTipo] = useState<TipoInsumo | null>(null)
   const [nuevoOpen, setNuevoOpen] = useState(false)
+  /** Equipment whose hourly cost panel is open. */
+  const [eqAbierto, setEqAbierto] = useState<string | null>(null)
   const editar = useEditar()
 
   const visibles = useMemo(() => {
@@ -37,7 +40,13 @@ export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
           <h1 className="text-2xl font-bold">Insumos y precios</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Cambiá un precio base y se recalcula todo el presupuesto. Precio de cálculo: mano de obra = base × (1 +{' '}
-            {fmtPct(cargas)} de cargas sociales); materiales, equipos y subcontratos = base × {fmtNumFino(coef)}.
+            {fmtPct(cargas)} de cargas sociales); materiales, equipos y subcontratos = base × {fmtNumFino(coef)}. Un equipo puede calcular su
+            costo horario (valor, gasoil, aceite y operarios), y el precio de cálculo incluye el transporte hasta la obra cuando el insumo está
+            en la pestaña{' '}
+            <button type="button" className="underline" onClick={onIrATransporte}>
+              Transporte
+            </button>
+            .
           </p>
         </div>
         <Button size="sm" onClick={() => setNuevoOpen(true)}>
@@ -85,6 +94,7 @@ export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
                 <th className={cn(th, 'w-20')}>Un.</th>
                 <th className={cn(th, 'w-20 lg:w-24')}>Tipo</th>
                 <th className={cn(th, 'w-32 text-right lg:w-36')}>Precio base</th>
+                <th className={cn(th, 'text-right')} title="Transporte hasta la obra, acopio y pérdidas">Transporte</th>
                 <th className={cn(th, 'text-right')}>Precio de cálculo</th>
                 <th className={cn(th, 'text-right')}>Usado en</th>
                 <th className={cn(th, 'hidden w-64 lg:table-cell')}>Fuente</th>
@@ -93,7 +103,8 @@ export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
             </thead>
             <tbody>
               {visibles.map((i) => (
-                <tr key={i.id} className="group border-t border-border/60 hover:bg-accent/20">
+                <Fragment key={i.id}>
+                <tr className="group border-t border-border/60 hover:bg-accent/20">
                   <td className={tdEdit}>
                     <CampoTexto
                       value={i.codigo}
@@ -131,12 +142,49 @@ export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
                     </select>
                   </td>
                   <td className={tdEdit}>
-                    <CampoNumero
-                      value={i.precioBase}
-                      vacioPermitido={false}
-                      ariaLabel={`Precio base de ${i.descripcion}`}
-                      onSave={(v) => editar({ op: 'insumo.editar', id: i.id, data: { precioBase: v! } })}
-                    />
+                    {i.tipo === 'EQ' && i.equipo ? (
+                      <button
+                        type="button"
+                        title="Costo horario calculado: ver el detalle"
+                        onClick={() => setEqAbierto(eqAbierto === i.id ? null : i.id)}
+                        className="block w-full px-2 text-right tabular-nums text-primary underline underline-offset-2"
+                      >
+                        {fmtARS(i.costoEquipo)}
+                        <span className="block text-[11px] text-muted-foreground no-underline">calculado</span>
+                      </button>
+                    ) : (
+                      <>
+                        <CampoNumero
+                          value={i.precioBase}
+                          vacioPermitido={false}
+                          ariaLabel={`Precio base de ${i.descripcion}`}
+                          onSave={(v) => editar({ op: 'insumo.editar', id: i.id, data: { precioBase: v! } })}
+                        />
+                        {i.tipo === 'EQ' && (
+                          <button
+                            type="button"
+                            onClick={() => setEqAbierto(eqAbierto === i.id ? null : i.id)}
+                            className="block w-full px-2 text-right text-[11px] text-primary underline underline-offset-2"
+                          >
+                            {eqAbierto === i.id ? 'cerrar' : 'calcular costo horario'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                  <td className={cn(td, num)}>
+                    {i.transporte ? (
+                      <button
+                        type="button"
+                        title="Transporte, acopio y pérdidas: ver la pestaña Transporte"
+                        onClick={onIrATransporte}
+                        className="text-primary underline underline-offset-2"
+                      >
+                        + {fmtARS(i.transporte)}
+                      </button>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
                   </td>
                   <td className={cn(td, num, 'font-medium')}>{fmtARS(i.precioCalculo)}</td>
                   <td className={cn(td, num, 'text-muted-foreground')}>
@@ -163,10 +211,18 @@ export function InsumosTab({ cargas, coef }: { cargas: number; coef: number }) {
                     </button>
                   </td>
                 </tr>
+                {eqAbierto === i.id && i.tipo === 'EQ' && (
+                  <tr>
+                    <td colSpan={10} className="bg-muted/40 px-3 py-3">
+                      <EquipoPanel insumo={i} onCerrar={() => setEqAbierto(null)} onIrATransporte={onIrATransporte} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
               {visibles.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-sm text-muted-foreground">Ningún insumo coincide.</td>
+                  <td colSpan={10} className="py-8 text-center text-sm text-muted-foreground">Ningún insumo coincide.</td>
                 </tr>
               )}
             </tbody>

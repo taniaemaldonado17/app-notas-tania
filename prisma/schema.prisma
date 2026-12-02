@@ -369,6 +369,9 @@ model Presupuesto {
   gastosGenerales    Float    @default(0)
   beneficio          Float    @default(0)
   impuestos          Float    @default(0)
+  // Transport to the site (map points, vehicles, routes, transported insumos):
+  // the "tr" object of the Cómputo y Presupuesto app (see lib/presupuesto/calculo.ts).
+  transporte         Json?
   // Last computed total, copied to the project row's "Presupuesto" column.
   totalCache         Float    @default(0)
   createdById        String?
@@ -508,6 +511,9 @@ model PresInsumo {
   tipo          String
   precioBase    Float       @default(0)
   fuente        String?
+  // Hourly cost computed from the equipment's value, fuel and operators
+  // (EQ only; the app's "eq" object). Null = uses precioBase.
+  equipo        Json?
   position      Int         @default(0)
   apu           PresApu[]
 

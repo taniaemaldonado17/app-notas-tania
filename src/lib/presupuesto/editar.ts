@@ -5,7 +5,9 @@
  */
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { TIPOS_INSUMO } from './calculo'
+import { Prisma } from '@prisma/client'
+import { equipoSchema, transporteSchema } from './esquemas'
+import { quitarDeTransporte, renombrarEnEquipo, renombrarEnTransporte, TIPOS_INSUMO, type Equipo, type Transporte } from './calculo'
 import { cargarSnapshot, sincronizarTotal } from './server'
 import { sincronizarContratoConCyp } from '@/lib/certificacion/server'
 import { moverItem, moverRubro } from './local'
@@ -48,6 +50,9 @@ export const operacionSchema = z.discriminatedUnion('op', [
       .partial(),
   }),
 
+  // Whole transport config (null = none).
+  z.object({ op: z.literal('transporte'), data: transporteSchema.nullable() }),
+
   z.object({
     op: z.literal('insumo.crear'),
     nuevoId,
@@ -71,6 +76,7 @@ export const operacionSchema = z.discriminatedUnion('op', [
         tipo: z.enum(TIPOS_INSUMO),
         precioBase: numero.min(0),
         fuente: textoONulo(500),
+        equipo: equipoSchema.nullable(),
       })
       .partial(),
   }),
@@ -143,6 +149,26 @@ export type Operacion = z.infer<typeof operacionSchema>
 export const MAX_LOTE = 200
 export const loteSchema = z.object({ lote: z.array(operacionSchema).min(1).max(MAX_LOTE) })
 
+/** JSON column value; null clears it. */
+function json(v: Transporte | Equipo | null): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return v === null ? Prisma.DbNull : (v as unknown as Prisma.InputJsonValue)
+}
+
+/** Transport and equipment refer to insumos by code: follow a code change. */
+async function renombrarReferencias(presupuestoId: string, viejo: string, nuevo: string) {
+  const p = await db.presupuesto.findUnique({ where: { id: presupuestoId }, select: { transporte: true } })
+  const tr = renombrarEnTransporte(p?.transporte as Transporte | null, viejo, nuevo)
+  if (tr) await db.presupuesto.update({ where: { id: presupuestoId }, data: { transporte: json(tr) } })
+  const equipos = await db.presInsumo.findMany({
+    where: { presupuestoId, equipo: { not: Prisma.DbNull } },
+    select: { id: true, equipo: true },
+  })
+  for (const e of equipos) {
+    const eq = renombrarEnEquipo(e.equipo as Equipo | null, viejo, nuevo)
+    if (eq) await db.presInsumo.update({ where: { id: e.id }, data: { equipo: json(eq) } })
+  }
+}
+
 /** Throws ErrorEdicion when the row isn't part of this budget. */
 function existe<T>(fila: T | null, que: string): T {
   if (!fila) throw new ErrorEdicion(`No se encontró ${que} en este presupuesto.`)
@@ -191,6 +217,9 @@ async function aplicarUna(presupuestoId: string, op: Operacion): Promise<string 
     case 'parametros':
       await db.presupuesto.update({ where: { id: presupuestoId }, data: op.data })
       return
+    case 'transporte':
+      await db.presupuesto.update({ where: { id: presupuestoId }, data: { transporte: json(op.data) } })
+      return
 
     case 'insumo.crear': {
       const repetido = await db.presInsumo.findFirst({ where: { presupuestoId, codigo: op.data.codigo } })
@@ -203,12 +232,17 @@ async function aplicarUna(presupuestoId: string, op: Operacion): Promise<string 
       return ins.id
     }
     case 'insumo.editar': {
-      existe(await db.presInsumo.findFirst({ where: { id: op.id, presupuestoId } }), 'el insumo')
+      const actual = existe(await db.presInsumo.findFirst({ where: { id: op.id, presupuestoId } }), 'el insumo')
       if (op.data.codigo) {
         const repetido = await db.presInsumo.findFirst({ where: { presupuestoId, codigo: op.data.codigo, NOT: { id: op.id } } })
         if (repetido) throw new ErrorEdicion(`Ya existe un insumo con el código «${op.data.codigo}».`)
       }
-      await db.presInsumo.update({ where: { id: op.id }, data: op.data })
+      const { equipo, ...resto } = op.data
+      await db.presInsumo.update({
+        where: { id: op.id },
+        data: { ...resto, ...(equipo !== undefined ? { equipo: json(equipo) } : {}) },
+      })
+      if (op.data.codigo && op.data.codigo !== actual.codigo) await renombrarReferencias(presupuestoId, actual.codigo, op.data.codigo)
       return
     }
     case 'insumo.eliminar': {
@@ -221,7 +255,11 @@ async function aplicarUna(presupuestoId: string, op: Operacion): Promise<string 
           `Este insumo se usa en ${codigos.length === 1 ? 'el ítem' : 'los ítems'} ${codigos.slice(0, 8).join(', ')}${codigos.length > 8 ? '…' : ''}. Quitalo de esos análisis antes de eliminarlo.`
         )
       }
-      await db.presInsumo.delete({ where: { id: op.id } })
+      const borrado = await db.presInsumo.delete({ where: { id: op.id } })
+      // Its transport rows go with it (as in the app).
+      const p = await db.presupuesto.findUnique({ where: { id: presupuestoId }, select: { transporte: true } })
+      const tr = quitarDeTransporte(p?.transporte as Transporte | null, borrado.codigo)
+      if (tr) await db.presupuesto.update({ where: { id: presupuestoId }, data: { transporte: json(tr) } })
       return
     }
 

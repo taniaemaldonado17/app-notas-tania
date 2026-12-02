@@ -130,15 +130,45 @@
     put(wsI, 4, 1, "Tipo de cambio de referencia (ARS/USD)"); put(wsI, 4, 5, +M.tc || 0, { fmt: MON, fill: AMA, font: AZUL });
     put(wsI, 5, 1, "Cargas sociales + asistencia + seguros s/ básico UOCRA"); put(wsI, 5, 5, +M.cargas || 0, { fmt: "0%", fill: AMA, font: AZUL });
     put(wsI, 6, 1, "Coeficiente de ajuste general de materiales y equipos"); put(wsI, 6, 5, M.coef == null ? 1 : +M.coef, { fmt: "0.00", fill: AMA, font: AZUL });
-    hdr(wsI, 8, ["Código", "Descripción", "Un.", "Tipo", "Precio de cálculo (ARS)", "Fuente / referencia", "Precio base (ARS)"]);
+    hdr(wsI, 8, ["Código", "Descripción", "Un.", "Tipo", "Precio de cálculo (ARS)", "Fuente / referencia", "Precio base (ARS)", "Transporte, acopio y pérdidas (ARS)"]);
     var IR = {};
     proyecto.ins.forEach(function (i, k) {
       var r = 9 + k; IR[i.c] = r;
       put(wsI, r, 1, i.c, { font: FB }); put(wsI, r, 2, i.d); put(wsI, r, 3, i.u); put(wsI, r, 4, i.t);
-      put(wsI, r, 5, fx(i.t === "MO" ? "G" + r + "*(1+$E$5)" : "G" + r + "*$E$6", pc(i)), { fmt: MON });
-      put(wsI, r, 6, i.f); put(wsI, r, 7, +i.p || 0, { fmt: MON, font: AZUL });
+      var calc = i._eq != null;
+      put(wsI, r, 5, fx((calc ? "G" + r : i.t === "MO" ? "G" + r + "*(1+$E$5)" : "G" + r + "*$E$6") + (i._tr ? "+H" + r : ""), pc(i)), { fmt: MON });
+      put(wsI, r, 6, calc ? "Costo horario calculado (hoja Equipos)" + (i.f ? " – " + i.f : "") : i.f); put(wsI, r, 7, calc ? i._eq : +i.p || 0, { fmt: MON, font: calc ? F : AZUL });
+      if (i._tr) put(wsI, r, 8, i._tr, { fmt: MON });
     });
-    anchos(wsI, [11, 62, 7, 7, 16, 60, 16]);
+    anchos(wsI, [11, 62, 7, 7, 16, 60, 16, 18]);
+
+    // Equipos con costo horario calculado
+    var EQS = (st.transporte && st.transporte.equipos) || {};
+    if (Object.keys(EQS).length) {
+      var wsE = wb.addWorksheet("Equipos"), e = 1, IMe = C.indexarInsumos(proyecto.ins);
+      put(wsE, e++, 1, "COSTO HORARIO DE EQUIPOS (método de coeficientes fijos, valores calculados por la app)", { font: Object.assign({}, FB, { size: 13 }) });
+      e++; hdr(wsE, e++, ["Código", "Equipo", "Valor USD", "HP", "Valor (ARS)", "Vida útil (h)", "Amort. e int. $/h", "Rep. y rep. $/h", "Gasoil lt/h", "Gasoil $/h", "Aceite lt/h", "Aceite $/h", "Otros $/h", "Seguro $/h", "Operarios $/h", "Costo $/h"]);
+      Object.keys(EQS).forEach(function (c) { var x = EQS[c], q = IMe[c].eq; [c, IMe[c].d, +q.usd || 0, +q.hp || 0, x.valor, x.vu, x.aei, x.rr, +q.gas || 0, x.gasoil, +q.ace || 0, x.aceite, x.otros, x.seg, x.mo, x.hora].forEach(function (v, j) { put(wsE, e, j + 1, v, j >= 2 ? { fmt: j === 8 || j === 10 ? "0.000" : MON } : {}); }); e++; });
+      anchos(wsE, [10, 48, 12, 8, 16, 10, 14, 14, 10, 12, 10, 12, 10, 10, 12, 14]);
+    }
+
+    // Transporte (valores calculados por la app)
+    var T = st.transporte;
+    if (T && (T.links.length || T.config.rutas.length)) {
+      var wsT = wb.addWorksheet("Transporte"), tc = T.config, t = 1;
+      put(wsT, t++, 1, "TRANSPORTE HASTA LA OBRA (valores calculados por la app)", { font: Object.assign({}, FB, { size: 13 }) });
+      put(wsT, t, 1, "Gasoil ($/l)"); put(wsT, t++, 2, +tc.gasoil || 0, { fmt: MON });
+      put(wsT, t, 1, "Aceite ($/l)"); put(wsT, t++, 2, +tc.aceite || 0, { fmt: MON });
+      if (tc.obra) { put(wsT, t, 1, "Obra (lat, lng)"); put(wsT, t++, 2, tc.obra.lat + ", " + tc.obra.lng); }
+      t++; hdr(wsT, t++, ["Recorrido", "Origen (lat, lng)", "Km (ida)", "Fuente"]);
+      tc.rutas.forEach(function (rr) { put(wsT, t, 1, rr.d || ""); put(wsT, t, 2, rr.o ? rr.o.lat + ", " + rr.o.lng : ""); put(wsT, t, 3, +rr.km || 0, { fmt: "#,##0.0" }); put(wsT, t++, 4, rr.fuente || ""); });
+      t++; hdr(wsT, t++, ["Vehículo", "Valor (ARS)", "Amort. e int. $/d", "Rep. y rep. $/d", "Gasoil $/d", "Aceite $/d", "Cubiertas $/d", "Seguro $/d", "Operarios $/d", "Costo $/día", "Km/día", "Costo $/km"]);
+      tc.veh.forEach(function (v) { var c = T.veh[v.id]; [v.d, c.valor, c.aei, c.rr, c.gasoil, c.aceite, c.cub, c.seg, c.mo, c.dia, +v.kmd || 0, c.km].forEach(function (x, j) { put(wsT, t, j + 1, x, j ? { fmt: MON } : {}); }); t++; });
+      t++; hdr(wsT, t++, ["Insumo", "Recorrido", "Vehículo", "Cálculo", "Km por viaje", "Costo del viaje", "Carga o viajes", "Transporte $/u", "Acopio $/u", "Pérdida", "Precio ajustado", "Recargo total", "Puesto en obra"]);
+      var RN = {}, VN = {}; tc.rutas.forEach(function (x) { RN[x.id] = x.d; }); tc.veh.forEach(function (x) { VN[x.id] = x.d; });
+      T.links.forEach(function (d) { var l = d.link; [l.c, RN[l.ruta] || "", VN[l.veh] || "", l.modo === "viajes" ? "Viajes fijos prorrateados" : "Por carga", d.kmViaje, d.costoViaje, l.modo === "viajes" ? +l.viajes || 0 : +l.carga || 0, d.transp, d.acopio, +l.perd || 0, d.base, d.recargo, d.puesto].forEach(function (x, j) { put(wsT, t, j + 1, x, j >= 4 ? { fmt: j === 9 ? "0%" : MON } : {}); }); t++; });
+      anchos(wsT, [34, 26, 26, 22, 14, 16, 14, 14, 14, 10, 16, 14, 16]);
+    }
 
     // Cómputo métrico
     put(wsC, 1, 1, "CÓMPUTO MÉTRICO – PLANILLA DE MEDICIONES", { font: Object.assign({}, FB, { size: 13 }) });
