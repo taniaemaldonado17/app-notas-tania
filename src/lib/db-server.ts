@@ -63,6 +63,7 @@ export function serializeDatabase(d: DatabaseRecord): DatabaseDef {
     title: d.title,
     icon: d.icon,
     position: d.position,
+    inline: d.inline,
     properties: Array.isArray(d.properties) ? (d.properties as unknown as PropertyDef[]) : [],
     views: Array.isArray(d.views) ? (d.views as unknown as ViewDef[]) : [],
     rows: d.rows.map(serializeRow) as DatabaseDef['rows'],

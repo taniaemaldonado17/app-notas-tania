@@ -134,7 +134,11 @@ function toBlocks(tokens: Token[]): DocBlock[] {
         const parts = (p.tokens ?? []).filter((x) => !(x.type === 'text' && !(x as Tokens.Text).text.trim()))
         const link = parts[parts.length - 1] as Tokens.Link | undefined
         const sub = link?.type === 'link' ? /^subpagina:([\w-]+)$/.exec(link.href) : null
-        if (sub && parts.length <= 2 && (parts.length === 1 || parts[0].type === 'text')) {
+        const base = link?.type === 'link' ? /^basededatos:([\w-]+)\/([\w-]+)$/.exec(link.href) : null
+        if (base && parts.length <= 2 && (parts.length === 1 || parts[0].type === 'text')) {
+          // "🗃️ [Título](basededatos:<pageId>/<databaseId>)": a database inside the document.
+          out.push(block('database', { props: { pageId: base[1], databaseId: base[2], title: decode(link!.text) } }))
+        } else if (sub && parts.length <= 2 && (parts.length === 1 || parts[0].type === 'text')) {
           // "📄 [Título](subpagina:<id>)": link to a page inside the document.
           const icon = parts.length === 2 ? decode((parts[0] as Tokens.Text).text).trim().slice(0, 16) : ''
           out.push(block(SUBPAGE_BLOCK, { props: { subpageId: sub[1], title: decode(link!.text), icon } }))
@@ -276,6 +280,8 @@ function blockMd(b: DocBlock, number: number): string[] {
       return tableMd(b.content)
     case SUBPAGE_BLOCK:
       return [`${p.icon ? `${p.icon} ` : ''}[${String(p.title || 'Sin título').replace(/[[\]]/g, '')}](subpagina:${p.subpageId})`]
+    case 'database':
+      return [`🗃️ [${String(p.title || 'Base de datos').replace(/[[\]]/g, '')}](basededatos:${p.pageId}/${p.databaseId})`]
     case 'imageRow':
       return parseJsonList(p.images).map((img) => `![${img.name ?? ''}](${img.url})`)
     case 'embed':

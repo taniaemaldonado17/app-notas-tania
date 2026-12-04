@@ -453,7 +453,7 @@ export function makeRunner(userId: string, origin: string) {
         icon: true,
         kind: true,
         userId: true,
-        databases: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, title: true, icon: true, _count: { select: { rows: true } } } },
+        databases: { where: { inline: false }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, title: true, icon: true, _count: { select: { rows: true } } } },
         columns: { orderBy: { position: 'asc' }, select: { id: true, title: true, _count: { select: { cards: true } } } },
       },
     })

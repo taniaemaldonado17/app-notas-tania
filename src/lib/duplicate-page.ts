@@ -163,6 +163,7 @@ export async function duplicatePage(userId: string, pageId: string, withContent:
           title: d.title,
           icon: d.icon,
           position: d.position,
+          inline: d.inline,
           properties: properties as unknown as Prisma.InputJsonValue,
           views: d.views as Prisma.InputJsonValue,
         },

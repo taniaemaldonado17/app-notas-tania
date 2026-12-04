@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     where: { id },
     select: {
       kind: true,
-      databases: { orderBy: { position: 'asc' }, select: { id: true, title: true, icon: true, views: true } },
+      databases: { where: { inline: false }, orderBy: { position: 'asc' }, select: { id: true, title: true, icon: true, views: true } },
       columns: { orderBy: { position: 'asc' }, select: { id: true, title: true } },
     },
   })

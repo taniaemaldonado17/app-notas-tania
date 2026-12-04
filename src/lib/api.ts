@@ -503,6 +503,15 @@ export async function createDatabase(pageId: string, title?: string): Promise<Da
   return data.database
 }
 
+/** A database placed inside a document ("/Base de datos" block). */
+export async function createInlineDatabase(doc: import('@/lib/subpages').DocRef, title?: string): Promise<DatabaseDef> {
+  const data = await jsonFetch<{ database: DatabaseDef }>(`${API_BASE}/databases`, {
+    method: 'POST',
+    body: JSON.stringify({ doc, title }),
+  })
+  return data.database
+}
+
 export async function updateDatabase(
   databaseId: string,
   payload: Partial<{ title: string; icon: string | null; properties: PropertyDef[]; views: ViewDef[]; position: number }>
