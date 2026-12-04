@@ -18,14 +18,14 @@ import {
 import { BlockNoteView } from '@blocknote/mantine'
 import { insertColumnList, locales as columnLocales, multiColumnDropCursor } from '@blocknote/xl-multi-column'
 import '@blocknote/mantine/style.css'
-import { CalendarRange, Code2, Columns2, Columns3, Columns4, FileText, FileUp, GalleryHorizontal, Lightbulb, Sheet } from 'lucide-react'
+import { CalendarRange, Code2, Columns2, Columns3, Columns4, Database, FileText, FileUp, GalleryHorizontal, Lightbulb, Sheet } from 'lucide-react'
 import { toast } from 'sonner'
 import { decodeText, parseTable } from '@/lib/db-import'
 import { importDocumentWithToast } from '@/lib/import-doc'
 import type { DocBlock } from '@/lib/blocks'
 import { paragraphAsListItem } from '@/lib/list-glyphs'
 import { cleanWordHtml, isWordHtml, rtfImages } from '@/lib/word-paste'
-import { createSubPage, fetchShare, uploadFile } from '@/lib/api'
+import { createInlineDatabase, createSubPage, fetchShare, uploadFile } from '@/lib/api'
 import { docSchema } from '@/components/editor-schema'
 import { DocRefContext, SubPageRootContext } from '@/components/subpage-block'
 import { useSubPages } from '@/lib/subpage-store'
@@ -261,6 +261,18 @@ async function insertSubPage(editor: Editor, docRef: DocRef, root: string | null
   }
 }
 
+/** "/Base de datos": a database (table with views) inside this document. */
+async function insertDatabase(editor: Editor, docRef: DocRef) {
+  const toastId = toast.loading('Creando la base de datos…')
+  try {
+    const db = await createInlineDatabase(docRef)
+    insertOrUpdateBlockForSlashMenu(editor, { type: 'database', props: { databaseId: db.id, pageId: db.pageId, title: db.title } } as never)
+    toast.dismiss(toastId)
+  } catch {
+    toast.error('No se pudo crear la base de datos', { id: toastId })
+  }
+}
+
 /** Default "/" menu plus our blocks; "Imágenes en fila" goes right after "Imagen". */
 function slashItems(editor: Editor, docRef?: DocRef, root: string | null = null) {
   const items = getDefaultReactSlashMenuItems(editor)
@@ -276,6 +288,18 @@ function slashItems(editor: Editor, docRef?: DocRef, root: string | null = null)
     const pi = items.findIndex((i) => (i as { key?: string }).key === 'paragraph')
     items.splice(pi >= 0 ? pi + 1 : 0, 0, page)
   }
+  const database = docRef
+    ? [
+        {
+          title: 'Base de datos',
+          subtext: 'Una tabla con columnas, vistas y filtros; cada fila se abre como página',
+          aliases: ['base de datos', 'base', 'database', 'db', 'tabla', 'bitacora', 'registro', 'notion', 'vista'],
+          group: 'Insertar',
+          icon: <Database size={18} />,
+          onItemClick: () => void insertDatabase(editor, docRef),
+        },
+      ]
+    : []
   const imageRow = {
     title: 'Imágenes en fila',
     subtext: 'Varias imágenes una al lado de la otra; arrastralas para ordenarlas',
@@ -326,6 +350,7 @@ function slashItems(editor: Editor, docRef?: DocRef, root: string | null = null)
   items.splice(tb >= 0 ? tb + 1 : items.length, 0, csvTable)
   return [
     ...items,
+    ...database,
     {
       title: 'Cronograma',
       subtext: 'Tareas con fechas en barras (Gantt), con responsable y retrasos',
@@ -411,6 +436,8 @@ export default function RichEditor({ initialBlocks, onChange, onReady, people, p
    * one with nothing inside turns it back into a normal paragraph.
    */
   function onKeyDownCapture(e: React.KeyboardEvent) {
+    // Keys from a panel opened by a block (a database row) bubble here through React.
+    if (!(e.currentTarget as HTMLElement).contains(e.target as Node)) return
     if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
     const block = editor.getTextCursorPosition().block as unknown as { id: string; type: string; content: unknown[]; children: { id: string }[] }
     if (block.type !== 'callout') return
@@ -440,7 +467,7 @@ export default function RichEditor({ initialBlocks, onChange, onReady, people, p
     <EditorPeopleContext.Provider value={mentionable}>
     <UseAsLogoContext.Provider value={onUseAsLogo ?? null}>
     <DocRefContext.Provider value={docRef ?? null}>
-    <div onKeyDownCapture={onKeyDownCapture} onDragOverCapture={(e) => sideDropBesideMedia(e.nativeEvent)} onDropCapture={(e) => sideDropBesideMedia(e.nativeEvent)} className="contents">
+    <div onKeyDownCapture={onKeyDownCapture} onDragOverCapture={(e) => e.currentTarget.contains(e.target as Node) && sideDropBesideMedia(e.nativeEvent)} onDropCapture={(e) => e.currentTarget.contains(e.target as Node) && sideDropBesideMedia(e.nativeEvent)} className="contents">
     <BlockNoteView
       editor={editor}
       theme={resolvedTheme === 'light' ? 'light' : 'dark'}

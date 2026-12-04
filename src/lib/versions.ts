@@ -250,7 +250,7 @@ export async function restoreSnapshot(
         const cur = curDbs.get(d.id)
         if (!partial) {
           const data = { title: d.title, icon: d.icon, position: d.position, properties: json(d.properties), views: json(d.views) }
-          if (!cur) await tx.database.create({ data: { id: d.id, pageId, ...data } })
+          if (!cur) await tx.database.create({ data: { id: d.id, pageId, inline: !!(d as { inline?: boolean }).inline, ...data } })
           else if (!same({ ...cur, rows: 0 }, { ...d, rows: 0 })) await tx.database.update({ where: { id: d.id }, data })
         } else if (!cur && d.rows.some((r) => wantRow(r.id))) {
           skipped += d.rows.filter((r) => wantRow(r.id)).length // its database no longer exists

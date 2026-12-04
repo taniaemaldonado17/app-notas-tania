@@ -130,6 +130,8 @@ export function DatabasesWorkspace({ pageId, memberCount, onShare, onPageMetaCha
 
   const page = ws.page
   const databases = useMemo(() => page?.databases ?? [], [page?.databases])
+  // Databases placed inside a row's document show there, not on the page.
+  const pageDatabases = useMemo(() => databases.filter((d) => !d.inline), [databases])
   const value: DbContextValue = useMemo(
     () => ({
       ws,
@@ -171,7 +173,7 @@ export function DatabasesWorkspace({ pageId, memberCount, onShare, onPageMetaCha
                   await ws.updatePageMeta({ icon })
                 }}
               />
-              <Dashboard databases={databases} layout={page.layout ?? { sections: [], showSources: true }} />
+              <Dashboard databases={pageDatabases} layout={page.layout ?? { sections: [], showSources: true }} />
             </>
           )}
         </main>

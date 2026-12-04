@@ -226,6 +226,8 @@ export type DatabaseDef = {
   properties: PropertyDef[]
   views: ViewDef[]
   position: number
+  /** Lives inside a document (a "Base de datos" block), not on the page itself. */
+  inline?: boolean
   rows: DbRow[]
 }
 

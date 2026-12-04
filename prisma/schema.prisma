@@ -306,6 +306,10 @@ model Database {
   properties  Json
   views       Json
   position    Int      @default(0)
+  // True for a database placed inside a document ("/Base de datos" block in a
+  // card, row or sub-page). It lives on the document's page for access, but
+  // is not listed among the page's own databases.
+  inline      Boolean  @default(false)
   rows        DbRow[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
